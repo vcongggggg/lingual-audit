@@ -152,16 +152,17 @@ public class ButtonInteractionObserver : IButtonInteractionObserver
                     label = $"✅ {label}";
                 }
 
-                var shouldDisable = tracked.SingleUse || isClicked;
-                var style = isClicked ? 1 : btn.Style;
+                var isLinkButton = btn.Style == (int)MessageButtonStyle.Link && !string.IsNullOrWhiteSpace(btn.Url);
+                var shouldDisable = !isLinkButton && (tracked.SingleUse || isClicked);
+                var style = isLinkButton ? btn.Style : (isClicked ? 1 : btn.Style);
 
                 disabledButtons.AddButton(
                     btn.Id,
                     label,
                     style,
                     disable: shouldDisable,
-                    url: btn.Url,
-                    icon: btn.Icon);
+                    url: string.IsNullOrWhiteSpace(btn.Url) ? null : btn.Url,
+                    icon: string.IsNullOrWhiteSpace(btn.Icon) ? null : btn.Icon);
             }
 
             var updateBuilder = new MessageContentBuilder().SetText(tracked.Text);
