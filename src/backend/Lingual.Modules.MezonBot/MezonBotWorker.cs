@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -465,7 +466,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
             .AddField("🔥 Duy trì Streak & Thi đua", "• /daily: Điểm danh nhận +20 XP và duy trì ngọn lửa Streak mỗi ngày\n• /streak: Tra cứu chuỗi ngày học và kỷ lục của bạn\n• /top: Bảng xếp hạng tuần Top 10 cao thủ LINGUAL", false)
             .AddField("📚 Học tập & Luyện ngữ pháp", "• /ask <câu>: Trợ lý LingLing phân tích & sửa lỗi ngữ pháp\n• /roleplay: Đóng vai luyện giao tiếp tiếng Anh theo tình huống thực tế\n• /learn: Ôn tập từ vựng qua thẻ ghi nhớ 3D thông minh", false)
             .AddField("🏆 Đấu trường Clan", "• /quiz: Tham gia đố vui từ vựng 30 giây tranh tài cùng Clan (hoặc luyện tập cá nhân trong DM)", false)
-            .AddField("🌐 Webview Miniapp Học tập", $"• AI Tutor LingLing: {_options.WebAppUrl}/tutor\n• Luyện tập Quiz: {_options.WebAppUrl}/quiz\n• Bảng xếp hạng: {_options.WebAppUrl}/leaderboard\n• Thẻ ghi nhớ 3D: {_options.WebAppUrl}/learn", false)
+            .AddField("🌐 Webview Miniapp Học tập", $"• Trang chủ: {_options.GetEffectiveWebAppUrl()}\n• AI Tutor LingLing: {_options.GetEffectiveWebAppUrl()}/tutor\n• Luyện tập Quiz: {_options.GetEffectiveWebAppUrl()}/quiz\n• Game Center: {_options.GetEffectiveWebAppUrl()}/games\n• Thẻ ghi nhớ 3D: {_options.GetEffectiveWebAppUrl()}/learn", false)
             .AddField("⚡ Tiện ích & Trạng thái", "• /ping: Kiểm tra kết nối của Bot\n• /help: Xem danh sách lệnh trợ giúp", false)
             .SetFooter("Powered by LINGUAL • Mezon Campus Studio 2026", "")
             .Build();
@@ -936,10 +937,16 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
 
     private async Task HandleAskGrammarAsync(long channelId, string userQuery, ChannelMessageResponse? replyTo = null)
     {
+        IAiQuotaService? aiQuota = null;
+        Guid resolvedUserId = Guid.Empty;
+        AiQuotaConsumeResult? consume = null;
+
         try
         {
             using var scope = _scopeFactory.CreateScope();
             var aiTutor = scope.ServiceProvider.GetService<IAITutorService>();
+            aiQuota = scope.ServiceProvider.GetService<IAiQuotaService>();
+            var userResolver = scope.ServiceProvider.GetService<IMezonUserResolver>();
 
             if (aiTutor == null)
             {
@@ -947,7 +954,40 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 return;
             }
 
+            // Dùng chung ví quota Web + Bot theo UserId chuẩn từ bảng users
+            if (aiQuota != null && userResolver != null && replyTo != null)
+            {
+                var senderId = replyTo.Value.SenderId.ToString();
+                var displayName = string.IsNullOrWhiteSpace(replyTo.Value.Username)
+                    ? $"Member_{senderId[..Math.Min(6, senderId.Length)]}"
+                    : replyTo.Value.Username;
+                resolvedUserId = await userResolver.ResolveUserIdAsync(senderId, displayName);
+
+                if (resolvedUserId != Guid.Empty)
+                {
+                    var msgId = replyTo.Value.MessageId != 0 ? replyTo.Value.MessageId.ToString() : Guid.NewGuid().ToString("N");
+                    consume = await aiQuota.TryConsumeTurnAsync(
+                        resolvedUserId,
+                        reason: "consume_bot_ask",
+                        idempotencyKey: $"bot_ask_{channelId}_{msgId}");
+
+                    if (!consume.Allowed)
+                    {
+                        await ReplyToChannelAsync(
+                            channelId,
+                            $"⏳ LingLing AI: {consume.Message}\n🎮 Kiếm thêm lượt ngay tại: {_options.WebAppUrl}/games | {_options.WebAppUrl}/quiz | {_options.WebAppUrl}/learn",
+                            replyTo);
+                        return;
+                    }
+                }
+            }
+
             var analysis = await aiTutor.AnalyzeGrammarAsync(new GrammarAnalysisRequest(userQuery));
+
+            if (analysis.ProviderFailed && aiQuota != null && resolvedUserId != Guid.Empty && consume != null && !consume.AlreadyProcessed)
+            {
+                await aiQuota.RefundTurnAsync(resolvedUserId, consume.ConsumedFromDailyFree, consume.IdempotencyKey, "refund_bot_ask_error");
+            }
 
             var embedBuilder = new MessageEmbedBuilder();
 
@@ -973,7 +1013,10 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                     .AddField("🎯 Mẹo ghi nhớ", analysis.Tips, false);
             }
 
-            embedBuilder.SetFooter("Powered by LINGUAL AI • Mezon Campus Studio 2026", "");
+            var quotaFooter = consume != null && !analysis.ProviderFailed
+                ? $"⚡ Còn {consume.Quota.TotalAvailable} lượt AI hôm nay (Miễn phí: {consume.Quota.DailyRemaining} · Thưởng: {consume.Quota.BonusCredits}) • LINGUAL AI"
+                : "Powered by LINGUAL AI • Mezon Campus Studio 2026";
+            embedBuilder.SetFooter(quotaFooter, "");
 
             var isClan = (replyTo != null && replyTo.Value.ClanId > 0) ||
                          (ChannelClanMap.TryGetValue(channelId, out var cid) && cid > 0);
@@ -998,8 +1041,21 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
         }
         catch (Exception ex)
         {
+            if (aiQuota != null && resolvedUserId != Guid.Empty && consume != null && consume.Allowed && !consume.AlreadyProcessed)
+            {
+                try
+                {
+                    using var refundScope = _scopeFactory.CreateScope();
+                    var refundQuota = refundScope.ServiceProvider.GetService<IAiQuotaService>();
+                    if (refundQuota != null)
+                    {
+                        await refundQuota.RefundTurnAsync(resolvedUserId, consume.ConsumedFromDailyFree, consume.IdempotencyKey, "refund_bot_ask_exception");
+                    }
+                }
+                catch { }
+            }
             _logger.LogError(ex, "❌ [MezonBot] Lỗi khi xử lý lệnh /ask cho channel {ChannelId}", channelId);
-            await ReplyToChannelAsync(channelId, "🦉 LingLing: Xin lỗi bạn, mình đang gặp chút gián đoạn khi kết nối AI. Bạn hãy thử lại sau ít giây nhé!", replyTo);
+            await ReplyToChannelAsync(channelId, "🦉 LingLing: Xin lỗi bạn, mình đang gặp chút gián đoạn khi kết nối AI. Lượt của bạn đã được hoàn lại, hãy thử lại sau ít giây nhé!", replyTo);
         }
     }
 
@@ -1076,7 +1132,8 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
             {
                 if (long.TryParse(mezonUserId, out var uid))
                 {
-                    await SendEphemeralMessageAsync(channelId, uid, $"🚀 LingLing: Mời bạn mở Webview học tập tại: {_options.WebAppUrl}/quiz (Luyện tập Quiz) hoặc {_options.WebAppUrl}/tutor (Luyện giao tiếp AI)!");
+                    var miniAppContent = BuildMiniAppRedirectContent(_options.GetEffectiveWebAppUrl());
+                    await SendEphemeralContentAsync(channelId, uid, miniAppContent);
                 }
             }
             else if (buttonId == "btn_guide_ask")
@@ -1206,13 +1263,65 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 };
             }
 
-            var result = await aiTutor.ProcessRoleplayTurnAsync(new RoleplayTurnRequest(
-                ScenarioCode: scenarioCode,
-                UserMessage: userMessage,
-                ConversationId: conversationId,
-                MezonUserId: senderId,
-                ChannelId: channelId.ToString()
-            ));
+            // Dùng chung ví quota Web + Bot theo UserId chuẩn từ bảng users
+            var aiQuota = scope.ServiceProvider.GetService<IAiQuotaService>();
+            var userResolver = scope.ServiceProvider.GetService<IMezonUserResolver>();
+            Guid resolvedUserId = Guid.Empty;
+            AiQuotaConsumeResult? consume = null;
+
+            if (aiQuota != null && userResolver != null && !string.IsNullOrWhiteSpace(senderId))
+            {
+                var displayName = replyTo != null && !string.IsNullOrWhiteSpace(replyTo.Value.Username)
+                    ? replyTo.Value.Username
+                    : $"Member_{senderId[..Math.Min(6, senderId.Length)]}";
+                resolvedUserId = await userResolver.ResolveUserIdAsync(senderId, displayName);
+
+                if (resolvedUserId != Guid.Empty)
+                {
+                    var msgId = replyTo != null && replyTo.Value.MessageId != 0
+                        ? replyTo.Value.MessageId.ToString()
+                        : Guid.NewGuid().ToString("N");
+
+                    consume = await aiQuota.TryConsumeTurnAsync(
+                        resolvedUserId,
+                        reason: "consume_bot_roleplay",
+                        idempotencyKey: $"bot_roleplay_{channelId}_{msgId}");
+
+                    if (!consume.Allowed)
+                    {
+                        await ReplyToChannelAsync(
+                            channelId,
+                            $"⏳ LingLing AI: {consume.Message}\n🎮 Kiếm thêm lượt ngay tại: {_options.WebAppUrl}/games | {_options.WebAppUrl}/quiz | {_options.WebAppUrl}/learn",
+                            replyTo);
+                        return;
+                    }
+                }
+            }
+
+            RoleplayTurnResponse result;
+            try
+            {
+                result = await aiTutor.ProcessRoleplayTurnAsync(new RoleplayTurnRequest(
+                    ScenarioCode: scenarioCode,
+                    UserMessage: userMessage,
+                    ConversationId: conversationId,
+                    MezonUserId: resolvedUserId != Guid.Empty ? resolvedUserId.ToString() : senderId,
+                    ChannelId: channelId.ToString()
+                ));
+            }
+            catch
+            {
+                if (aiQuota != null && resolvedUserId != Guid.Empty && consume != null && consume.Allowed && !consume.AlreadyProcessed)
+                {
+                    await aiQuota.RefundTurnAsync(resolvedUserId, consume.ConsumedFromDailyFree, consume.IdempotencyKey, "refund_bot_roleplay_exception");
+                }
+                throw;
+            }
+
+            if (result.ProviderFailed && aiQuota != null && resolvedUserId != Guid.Empty && consume != null && !consume.AlreadyProcessed)
+            {
+                await aiQuota.RefundTurnAsync(resolvedUserId, consume.ConsumedFromDailyFree, consume.IdempotencyKey, "refund_bot_roleplay_error");
+            }
 
             var embedBuilder = new MessageEmbedBuilder()
                 .SetColor("#10B981")
@@ -1229,7 +1338,10 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 }
             }
 
-            embedBuilder.SetFooter($"Gõ /roleplay {scenarioCode} <câu tiếp theo> để trò chuyện tiếp nhé!", "");
+            var rpFooter = consume != null && !result.ProviderFailed
+                ? $"⚡ Còn {consume.Quota.TotalAvailable} lượt AI hôm nay · Gõ /roleplay {scenarioCode} <câu tiếp theo> để trò chuyện tiếp!"
+                : $"Gõ /roleplay {scenarioCode} <câu tiếp theo> để trò chuyện tiếp nhé!";
+            embedBuilder.SetFooter(rpFooter, "");
 
             await ReplyWithTrackedButtonsAsync(
                 channelId,
@@ -1730,8 +1842,77 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
         }
     }
 
+    private static readonly Regex UrlTokenRegex = new(@"https?://[^\s<>""')]+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Tạo nội dung Mini-App có đầy đủ 3 cơ chế click chuyển thẳng sang Web của Mezon.Net.Sdk 1.11.0:
+    /// (1) Link markdown/lk bấm trực tiếp trong văn bản, (2) Embed Title có Url, và (3) ActionRow nút MessageButtonStyle.Link (style = 5).
+    /// </summary>
+    public static MessageContent BuildMiniAppRedirectContent(string baseUrl)
+    {
+        var cleanBase = string.IsNullOrWhiteSpace(baseUrl)
+            ? "https://lingual-web.onrender.com"
+            : baseUrl.Trim().TrimEnd('/');
+
+        var homeUrl = cleanBase;
+        var learnUrl = $"{cleanBase}/learn";
+        var quizUrl = $"{cleanBase}/quiz";
+        var gamesUrl = $"{cleanBase}/games";
+        var tutorUrl = $"{cleanBase}/tutor";
+
+        var text =
+            $"🚀 LinguaMezon Web App — nhấn trực tiếp vào link hoặc nút bên dưới để mở ngay:\n" +
+            $"• Trang chủ: {homeUrl}\n" +
+            $"• Flashcard 3D: {learnUrl}\n" +
+            $"• Luyện tập Quiz: {quizUrl}\n" +
+            $"• Game Center: {gamesUrl}\n" +
+            $"• Gia sư LingLing AI: {tutorUrl}";
+
+        var builder = new MessageContentBuilder().SetText(text);
+        AppendClickableUrlMarkers(builder, text);
+
+        var embed = new MessageEmbedBuilder()
+            .SetColor("#69734f")
+            .SetTitle("🚀 Mở LinguaMezon Web App")
+            .SetUrl(homeUrl)
+            .SetDescription("Nhấn tiêu đề, đường dẫn phía trên hoặc chọn nút chức năng bên dưới để chuyển thẳng sang Web mà không cần copy link.")
+            .AddField("🌐 Đường dẫn chính thức", homeUrl, false)
+            .SetFooter("LINGUAL Web • Mezon Campus Studio 2026", "")
+            .Build();
+
+        var linkButtons = new ButtonBuilder()
+            .AddButton("link_miniapp_home", "🌐 Trang chủ", (int)MessageButtonStyle.Link, false, homeUrl, null)
+            .AddButton("link_miniapp_learn", "📚 Flashcard 3D", (int)MessageButtonStyle.Link, false, learnUrl, null)
+            .AddButton("link_miniapp_quiz", "📝 Quiz nhanh", (int)MessageButtonStyle.Link, false, quizUrl, null)
+            .AddButton("link_miniapp_games", "🎮 Game Center", (int)MessageButtonStyle.Link, false, gamesUrl, null)
+            .AddButton("link_miniapp_tutor", "🤖 LingLing AI", (int)MessageButtonStyle.Link, false, tutorUrl, null)
+            .BuildComponents();
+
+        builder
+            .AddEmbed(embed)
+            .AddActionRow(linkButtons);
+
+        return builder.Build();
+    }
+
+    private static void AppendClickableUrlMarkers(MessageContentBuilder builder, string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+
+        foreach (Match match in UrlTokenRegex.Matches(text))
+        {
+            if (!match.Success || match.Length == 0) continue;
+            var start = match.Index;
+            var end = match.Index + match.Length;
+            var url = match.Value;
+            builder.AddLink(start, end);
+            builder.AddMarkdown(MarkdownMarkerType.Link, start, end, url, null, null);
+        }
+    }
+
     /// <summary>
     /// Gửi tin nhắn Ephemeral (chỉ duy nhất người dùng nhận được chỉ định nhìn thấy).
+    /// Tự động gắn token link bấm được (lk / mk) nếu văn bản có chứa URL.
     /// </summary>
     public async Task SendEphemeralMessageAsync(long channelId, long userId, string text)
     {
@@ -1739,6 +1920,14 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
 
         try
         {
+            if (UrlTokenRegex.IsMatch(text))
+            {
+                var richBuilder = new MessageContentBuilder().SetText(text);
+                AppendClickableUrlMarkers(richBuilder, text);
+                await SendEphemeralContentAsync(channelId, userId, richBuilder.Build());
+                return;
+            }
+
             var channel = await _client.GetChannelAsync(channelId);
             if (channel != null)
             {
