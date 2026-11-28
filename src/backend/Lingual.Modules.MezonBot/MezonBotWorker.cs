@@ -466,7 +466,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
             .AddField("🔥 Duy trì Streak & Thi đua", "• /daily: Điểm danh nhận +20 XP và duy trì ngọn lửa Streak mỗi ngày\n• /streak: Tra cứu chuỗi ngày học và kỷ lục của bạn\n• /top: Bảng xếp hạng tuần Top 10 cao thủ LINGUAL", false)
             .AddField("📚 Học tập & Luyện ngữ pháp", "• /ask <câu>: Trợ lý LingLing phân tích & sửa lỗi ngữ pháp\n• /roleplay: Đóng vai luyện giao tiếp tiếng Anh theo tình huống thực tế\n• /learn: Ôn tập từ vựng qua thẻ ghi nhớ 3D thông minh", false)
             .AddField("🏆 Đấu trường Clan", "• /quiz: Tham gia đố vui từ vựng 30 giây tranh tài cùng Clan (hoặc luyện tập cá nhân trong DM)", false)
-            .AddField("🌐 Webview Miniapp Học tập", $"• Trang chủ: {_options.GetEffectiveWebAppUrl()}\n• AI Tutor LingLing: {_options.GetEffectiveWebAppUrl()}/tutor\n• Luyện tập Quiz: {_options.GetEffectiveWebAppUrl()}/quiz\n• Game Center: {_options.GetEffectiveWebAppUrl()}/games\n• Thẻ ghi nhớ 3D: {_options.GetEffectiveWebAppUrl()}/learn", false)
+            .AddField("🌐 Webview Mini-App Học tập", "Nhấn nút **🚀 Mở Mini-App** bên dưới để chuyển thẳng sang ứng dụng Web LinguaMezon!", false)
             .AddField("⚡ Tiện ích & Trạng thái", "• /ping: Kiểm tra kết nối của Bot\n• /help: Xem danh sách lệnh trợ giúp", false)
             .SetFooter("Powered by LINGUAL • Mezon Campus Studio 2026", "")
             .Build();
@@ -488,7 +488,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 new("btn_daily_checkin", "🔥 Điểm danh /daily", 1),
                 new("btn_view_streak", "🔥 Chuỗi của tôi", 2),
                 new("btn_roleplay_menu", "🎭 Luyện Roleplay", 2),
-                new("btn_open_miniapp", "🚀 Mở Mini-App", 1),
+                CreateMiniAppLinkButton("🚀 Mở Mini-App"),
                 new("btn_view_leaderboard", "🏆 Bảng xếp hạng", 3)
             },
             replyTo: replyTo,
@@ -513,7 +513,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
             embed,
             new List<TrackedButton>
             {
-                new("btn_open_miniapp", "🚀 Bắt đầu học ngay", 1),
+                CreateMiniAppLinkButton("🚀 Bắt đầu học ngay"),
                 new("btn_view_streak", "🔥 Xem Streak", 2)
             },
             replyTo: replyTo,
@@ -589,7 +589,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 embedBuilder.Build(),
                 new List<TrackedButton>
                 {
-                    new("btn_open_miniapp", "🚀 Bắt đầu học ngay", 1),
+                    CreateMiniAppLinkButton("🚀 Bắt đầu học ngay"),
                     new("btn_quiz_start_prompt", "⚔️ Thử thách Quiz", 2)
                 },
                 replyTo: replyTo,
@@ -661,7 +661,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 new List<TrackedButton>
                 {
                     new("btn_daily_checkin", "🔥 Điểm danh ngay (+20 XP)", 1),
-                    new("btn_open_miniapp", "🚀 Bắt đầu học", 2),
+                    CreateMiniAppLinkButton("🚀 Bắt đầu học"),
                     new("btn_view_leaderboard", "🏆 Bảng xếp hạng", 3)
                 },
                 replyTo: replyTo,
@@ -748,7 +748,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 new List<TrackedButton>
                 {
                     new("btn_view_streak", "🔥 Xem Streak", 1),
-                    new("btn_open_miniapp", "🚀 Học bài tích XP", 2)
+                    CreateMiniAppLinkButton("🚀 Học bài tích XP")
                 },
                 replyTo: replyTo,
                 singleUse: true,
@@ -925,7 +925,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 embedBuilder.Build(),
                 new List<TrackedButton>
                 {
-                    new("btn_open_miniapp", "🚀 Ôn tập từ vựng 3D", 1)
+                    CreateMiniAppLinkButton("🚀 Ôn tập từ vựng 3D")
                 },
                 singleUse: true);
         }
@@ -975,7 +975,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                     {
                         await ReplyToChannelAsync(
                             channelId,
-                            $"⏳ LingLing AI: {consume.Message}\n🎮 Kiếm thêm lượt ngay tại: {_options.WebAppUrl}/games | {_options.WebAppUrl}/quiz | {_options.WebAppUrl}/learn",
+                            $"⏳ LingLing AI: {consume.Message}\n🎮 Kiếm thêm lượt ngay tại: {_options.GetEffectiveWebAppUrl()}",
                             replyTo);
                         return;
                     }
@@ -1033,7 +1033,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 new List<TrackedButton>
                 {
                     new("btn_save_flashcard", "💾 Lưu vào sổ tay", 1),
-                    new("btn_open_miniapp", "🚀 Ôn từ vựng 3D", 2)
+                    CreateMiniAppLinkButton("🚀 Ôn từ vựng 3D")
                 },
                 replyTo: replyTo,
                 singleUse: true,
@@ -1291,7 +1291,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                     {
                         await ReplyToChannelAsync(
                             channelId,
-                            $"⏳ LingLing AI: {consume.Message}\n🎮 Kiếm thêm lượt ngay tại: {_options.WebAppUrl}/games | {_options.WebAppUrl}/quiz | {_options.WebAppUrl}/learn",
+                            $"⏳ LingLing AI: {consume.Message}\n🎮 Kiếm thêm lượt ngay tại: {_options.GetEffectiveWebAppUrl()}",
                             replyTo);
                         return;
                     }
@@ -1501,7 +1501,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                         embedBuilder.Build(),
                         new List<TrackedButton>
                         {
-                            new("btn_open_miniapp", "🚀 Ôn tập từ vựng 3D", 1)
+                            CreateMiniAppLinkButton("🚀 Ôn tập từ vựng 3D")
                         },
                         singleUse: true);
 
@@ -1634,7 +1634,13 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
         var buttonBuilder = new ButtonBuilder();
         foreach (var btn in buttons)
         {
-            buttonBuilder.AddButton(btn.Id, btn.Label, btn.Style, disable: false, btn.Url, btn.Icon);
+            buttonBuilder.AddButton(
+                btn.Id,
+                btn.Label,
+                btn.Style,
+                disable: false,
+                url: string.IsNullOrWhiteSpace(btn.Url) ? null : btn.Url,
+                icon: string.IsNullOrWhiteSpace(btn.Icon) ? null : btn.Icon);
         }
 
         var contentBuilder = new MessageContentBuilder().SetText(text);
@@ -1844,54 +1850,33 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
 
     private static readonly Regex UrlTokenRegex = new(@"https?://[^\s<>""')]+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    private TrackedButton CreateMiniAppLinkButton(string label = "🚀 Mở Mini-App", string path = "")
+    {
+        var baseUrl = _options.GetEffectiveWebAppUrl();
+        var targetUrl = string.IsNullOrWhiteSpace(path)
+            ? baseUrl
+            : $"{baseUrl}/{path.TrimStart('/')}";
+        return new TrackedButton("btn_open_miniapp", label, (int)MessageButtonStyle.Link, Url: targetUrl);
+    }
+
     /// <summary>
-    /// Tạo nội dung Mini-App có đầy đủ 3 cơ chế click chuyển thẳng sang Web của Mezon.Net.Sdk 1.11.0:
-    /// (1) Link markdown/lk bấm trực tiếp trong văn bản, (2) Embed Title có Url, và (3) ActionRow nút MessageButtonStyle.Link (style = 5).
+    /// Fallback gọn nhẹ cho nút btn_open_miniapp trên tin nhắn cũ: chỉ trả 1 link + 1 nút mở thẳng trang chính Web App.
     /// </summary>
     public static MessageContent BuildMiniAppRedirectContent(string baseUrl)
     {
-        var cleanBase = string.IsNullOrWhiteSpace(baseUrl)
+        var homeUrl = string.IsNullOrWhiteSpace(baseUrl)
             ? "https://lingual-web.onrender.com"
             : baseUrl.Trim().TrimEnd('/');
 
-        var homeUrl = cleanBase;
-        var learnUrl = $"{cleanBase}/learn";
-        var quizUrl = $"{cleanBase}/quiz";
-        var gamesUrl = $"{cleanBase}/games";
-        var tutorUrl = $"{cleanBase}/tutor";
-
-        var text =
-            $"🚀 LinguaMezon Web App — nhấn trực tiếp vào link hoặc nút bên dưới để mở ngay:\n" +
-            $"• Trang chủ: {homeUrl}\n" +
-            $"• Flashcard 3D: {learnUrl}\n" +
-            $"• Luyện tập Quiz: {quizUrl}\n" +
-            $"• Game Center: {gamesUrl}\n" +
-            $"• Gia sư LingLing AI: {tutorUrl}";
-
+        var text = $"🚀 Mở LinguaMezon Web App tại đây: {homeUrl}";
         var builder = new MessageContentBuilder().SetText(text);
         AppendClickableUrlMarkers(builder, text);
 
-        var embed = new MessageEmbedBuilder()
-            .SetColor("#69734f")
-            .SetTitle("🚀 Mở LinguaMezon Web App")
-            .SetUrl(homeUrl)
-            .SetDescription("Nhấn tiêu đề, đường dẫn phía trên hoặc chọn nút chức năng bên dưới để chuyển thẳng sang Web mà không cần copy link.")
-            .AddField("🌐 Đường dẫn chính thức", homeUrl, false)
-            .SetFooter("LINGUAL Web • Mezon Campus Studio 2026", "")
-            .Build();
-
         var linkButtons = new ButtonBuilder()
-            .AddButton("link_miniapp_home", "🌐 Trang chủ", (int)MessageButtonStyle.Link, false, homeUrl, null)
-            .AddButton("link_miniapp_learn", "📚 Flashcard 3D", (int)MessageButtonStyle.Link, false, learnUrl, null)
-            .AddButton("link_miniapp_quiz", "📝 Quiz nhanh", (int)MessageButtonStyle.Link, false, quizUrl, null)
-            .AddButton("link_miniapp_games", "🎮 Game Center", (int)MessageButtonStyle.Link, false, gamesUrl, null)
-            .AddButton("link_miniapp_tutor", "🤖 LingLing AI", (int)MessageButtonStyle.Link, false, tutorUrl, null)
+            .AddButton("link_miniapp_home", "🚀 Mở LinguaMezon", (int)MessageButtonStyle.Link, false, homeUrl, null)
             .BuildComponents();
 
-        builder
-            .AddEmbed(embed)
-            .AddActionRow(linkButtons);
-
+        builder.AddActionRow(linkButtons);
         return builder.Build();
     }
 

@@ -193,5 +193,21 @@ public class ButtonInteractionObserverTests
         user1SecondTry.Allowed.Should().BeFalse();
         user1SecondTry.EphemeralReason.Should().Contain("Bạn đã gửi câu trả lời");
     }
+
+    [Fact]
+    public void BuildMiniAppRedirectContent_GeneratesSingleDirectLinkButtonToMainWebUrl()
+    {
+        // Act
+        var content = MezonBotWorker.BuildMiniAppRedirectContent("https://lingual-web.onrender.com/");
+        var json = content.ToJson();
+
+        // Assert
+        json.Should().Contain("https://lingual-web.onrender.com");
+        json.Should().Contain("link_miniapp_home");
+        json.Should().NotContain("/learn");
+        json.Should().NotContain("/quiz");
+        json.Should().NotContain("/games");
+        json.Should().NotContain("/tutor");
+    }
 }
 
