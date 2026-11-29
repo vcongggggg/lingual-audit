@@ -2571,7 +2571,43 @@ button:focus-visible, a:focus-visible { outline: 3px solid #9a704f; outline-offs
     top 320ms cubic-bezier(0.22, 1, 0.36, 1),
     width 320ms cubic-bezier(0.22, 1, 0.36, 1),
     height 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    border-radius 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms ease-out,
+    opacity 260ms ease-out;
+}
+.app-help-toggle {
+  position: relative;
+}
+.app-help-toggle.is-tour-docked {
+  border-color: var(--olive) !important;
+  background: #edf3df !important;
+  color: var(--olive-deep) !important;
+  animation: helpToggleDockBounce 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.app-help-toggle.is-tour-docked::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 2px solid #8fa35f;
+  pointer-events: none;
+  animation: helpToggleDockRing 720ms cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+@keyframes helpToggleDockBounce {
+  0% { transform: scale(0.86); }
+  40% { transform: scale(1.22); }
+  72% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+@keyframes helpToggleDockRing {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
 }
 .spotlight-pulse-ring {
   position: absolute;
@@ -2609,10 +2645,101 @@ button:focus-visible, a:focus-visible { outline: 3px solid #9a704f; outline-offs
   display: grid;
   gap: 10px;
   pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  transform-origin: center center;
+  will-change: transform, opacity;
   transition:
     left 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    top 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    top 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 560ms cubic-bezier(0.32, 0.04, 0.2, 1),
+    opacity 220ms ease-in 340ms;
   animation: spotlightPopoverIn 220ms ease-out;
+}
+.spotlight-root.phase-flying .spotlight-popover {
+  pointer-events: none;
+  animation: none;
+}
+.spotlight-popover.is-flying-to-help {
+  pointer-events: none;
+  opacity: 0;
+  animation: none;
+}
+.spotlight-root.phase-flying .spotlight-cutout {
+  opacity: 1;
+  transition:
+    left 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 480ms ease-out;
+}
+.spotlight-root.phase-docked .spotlight-cutout {
+  opacity: 1;
+  box-shadow:
+    0 0 0 9999px rgba(20, 24, 17, 0.34),
+    0 0 0 3px #8fa35f,
+    0 0 0 8px rgba(168, 186, 122, 0.34),
+    0 12px 28px -8px rgba(0, 0, 0, 0.28);
+}
+.spotlight-root.phase-fading .spotlight-cutout {
+  opacity: 0;
+  transition: opacity 260ms ease-out;
+}
+.spotlight-dock-callout {
+  position: fixed;
+  z-index: 9996;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 9px 13px;
+  border-radius: 999px;
+  border: 1px solid #c6d2a8;
+  background: #fffdf8;
+  color: var(--olive-deep);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  box-shadow:
+    0 16px 34px -14px rgba(16, 20, 14, 0.42),
+    0 0 0 1px rgba(255, 254, 250, 0.9) inset;
+  pointer-events: none;
+  animation: spotlightDockIn 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 260ms ease-out, transform 260ms ease-out;
+}
+.spotlight-root.phase-fading .spotlight-dock-callout {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+.spotlight-dock-caret {
+  position: absolute;
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  background: #fffdf8;
+  border-top: 1px solid #c6d2a8;
+  border-left: 1px solid #c6d2a8;
+  transform: rotate(45deg);
+}
+.spotlight-dock-caret.is-bottom {
+  top: auto;
+  bottom: -6px;
+  border-top: 0;
+  border-left: 0;
+  border-right: 1px solid #c6d2a8;
+  border-bottom: 1px solid #c6d2a8;
+}
+@keyframes spotlightDockIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 @keyframes spotlightPopoverIn {
   from {

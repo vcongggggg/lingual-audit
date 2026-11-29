@@ -41,6 +41,16 @@ interface PopoverCoords {
   mobileDockTop?: boolean;
 }
 
+type ClosingPhase = "idle" | "flying" | "docked" | "fading";
+
+interface HelpDockAnchor {
+  top?: number;
+  bottom?: number;
+  right: number;
+  arrowRight: number;
+  arrowOnBottom: boolean;
+}
+
 const POPOVER_GAP = 16;
 const VIEWPORT_MARGIN = 14;
 const MOBILE_BREAKPOINT = 640;
@@ -181,6 +191,9 @@ export default function OnboardingTour() {
   const { translate: t, language } = useLanguage();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [closingPhase, setClosingPhase] = useState<ClosingPhase>("idle");
+  const [dockTransform, setDockTransform] = useState<string | null>(null);
+  const [helpAnchor, setHelpAnchor] = useState<HelpDockAnchor | null>(null);
   const [activePageKey, setActivePageKey] = useState<TourPageKey>("home");
   const [steps, setSteps] = useState<SpotlightStep[]>([]);
   const [stepIndex, setStepIndex] = useState(0);
@@ -188,29 +201,170 @@ export default function OnboardingTour() {
   const [popoverPos, setPopoverPos] = useState<PopoverCoords | null>(null);
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const closeTimersRef = useRef<number[]>([]);
+  const closeRafRef = useRef<number | null>(null);
+  const dockPulseTimerRef = useRef<number | null>(null);
   const activeStep = steps[stepIndex] ?? null;
+  const isClosingToHelp = closingPhase !== "idle";
+
+  const clearPendingCloseTimers = useCallback(() => {
+    if (closeRafRef.current !== null) {
+      window.cancelAnimationFrame(closeRafRef.current);
+      closeRafRef.current = null;
+    }
+    for (const tid of closeTimersRef.current) {
+      window.clearTimeout(tid);
+    }
+    closeTimersRef.current = [];
+  }, []);
+
+  const finishCloseImmediately = useCallback(() => {
+    clearPendingCloseTimers();
+    setClosingPhase("idle");
+    setDockTransform(null);
+    setHelpAnchor(null);
+    setIsOpen(false);
+    setCutout(null);
+    setPopoverPos(null);
+  }, [clearPendingCloseTimers]);
 
   const closeTour = useCallback(
-    (persist = true) => {
+    (persist = true, animateToHelp = true) => {
+      if (closingPhase === "docked" || closingPhase === "fading") {
+        finishCloseImmediately();
+        return;
+      }
+      if (closingPhase === "flying") return;
+
       if (persist && typeof window !== "undefined") {
         window.localStorage.setItem(getTourStorageKey(activePageKey), "true");
       }
-      setIsOpen(false);
-      setCutout(null);
-      setPopoverPos(null);
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const helpBtn =
+        typeof document !== "undefined"
+          ? document.querySelector<HTMLElement>('[data-tour="nav-help"]')
+          : null;
+
+      if (!animateToHelp || !helpBtn || !isElementVisible(helpBtn)) {
+        finishCloseImmediately();
+        return;
+      }
+
+      const helpRect = helpBtn.getBoundingClientRect();
+      const helpCenterX = helpRect.left + helpRect.width / 2;
+      const helpCenterY = helpRect.top + helpRect.height / 2;
+      const calloutRight = Math.max(12, window.innerWidth - helpRect.right - 6);
+      const placeAbove = helpRect.bottom > window.innerHeight * 0.62;
+      const anchorInfo: HelpDockAnchor = {
+        ...(placeAbove
+          ? { bottom: Math.max(12, Math.round(window.innerHeight - helpRect.top + 12)) }
+          : { top: Math.round(helpRect.bottom + 12) }),
+        right: Math.round(calloutRight),
+        arrowRight: Math.max(12, Math.round(window.innerWidth - helpCenterX - calloutRight - 6)),
+        arrowOnBottom: placeAbove,
+      };
+      setHelpAnchor(anchorInfo);
+
+      const triggerHelpPulse = () => {
+        helpBtn.classList.remove("is-tour-docked");
+        void helpBtn.offsetWidth;
+        helpBtn.classList.add("is-tour-docked");
+        if (dockPulseTimerRef.current !== null) {
+          window.clearTimeout(dockPulseTimerRef.current);
+        }
+        dockPulseTimerRef.current = window.setTimeout(() => {
+          helpBtn.classList.remove("is-tour-docked");
+          dockPulseTimerRef.current = null;
+        }, 1600);
+      };
+
+      const dockCutout: CutoutRect = {
+        left: Math.max(4, helpRect.left - 5),
+        top: Math.max(4, helpRect.top - 5),
+        width: helpRect.width + 10,
+        height: helpRect.height + 10,
+        radius: 999,
+      };
+
+      if (prefersReducedMotion) {
+        clearPendingCloseTimers();
+        setClosingPhase("docked");
+        setCutout(dockCutout);
+        triggerHelpPulse();
+        closeTimersRef.current.push(
+          window.setTimeout(() => setClosingPhase("fading"), 1350),
+          window.setTimeout(() => finishCloseImmediately(), 1650)
+        );
+        return;
+      }
+
+      const popEl = popoverRef.current;
+      let targetTransform = "scale(0.1)";
+      if (popEl) {
+        const popRect = popEl.getBoundingClientRect();
+        const dx = helpCenterX - (popRect.left + popRect.width / 2);
+        const dy = helpCenterY - (popRect.top + popRect.height / 2);
+        targetTransform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.08)`;
+      }
+
+      // Frame 1: lock base transform at (0,0) scale(1) without CSS entry animation
+      clearPendingCloseTimers();
+      setDockTransform(null);
+      setClosingPhase("flying");
+
+      // Frame 2 (double rAF): start smooth CSS transition straight into the (?) button
+      closeRafRef.current = window.requestAnimationFrame(() => {
+        closeRafRef.current = window.requestAnimationFrame(() => {
+          closeRafRef.current = null;
+          setDockTransform(targetTransform);
+          setCutout(dockCutout);
+        });
+      });
+
+      closeTimersRef.current.push(
+        window.setTimeout(() => {
+          setClosingPhase("docked");
+          triggerHelpPulse();
+        }, 590),
+        window.setTimeout(() => {
+          setClosingPhase("fading");
+        }, 1950),
+        window.setTimeout(() => {
+          finishCloseImmediately();
+        }, 2250)
+      );
     },
-    [activePageKey]
+    [activePageKey, clearPendingCloseTimers, closingPhase, finishCloseImmediately]
   );
 
-  const startTourForPath = useCallback((path: string) => {
-    const pageKey = resolveTourPageKey(path);
-    const available = collectAvailableSteps(pageKey);
-    if (available.length === 0) return;
-    setActivePageKey(pageKey);
-    setSteps(available);
-    setStepIndex(0);
-    setIsOpen(true);
-  }, []);
+  const startTourForPath = useCallback(
+    (path: string) => {
+      clearPendingCloseTimers();
+      const pageKey = resolveTourPageKey(path);
+      const available = collectAvailableSteps(pageKey);
+      if (available.length === 0) return;
+      setClosingPhase("idle");
+      setDockTransform(null);
+      setHelpAnchor(null);
+      setActivePageKey(pageKey);
+      setSteps(available);
+      setStepIndex(0);
+      setIsOpen(true);
+    },
+    [clearPendingCloseTimers]
+  );
+
+  useEffect(() => {
+    return () => {
+      clearPendingCloseTimers();
+      if (dockPulseTimerRef.current !== null) {
+        window.clearTimeout(dockPulseTimerRef.current);
+      }
+    };
+  }, [clearPendingCloseTimers]);
 
   const nextStep = useCallback(() => {
     if (stepIndex >= steps.length - 1) {
@@ -227,6 +381,10 @@ export default function OnboardingTour() {
   // Auto-open per-page spotlight tour on first visit (and close tour when route changes)
   useEffect(() => {
     const closeTimer = window.setTimeout(() => {
+      clearPendingCloseTimers();
+      setClosingPhase("idle");
+      setDockTransform(null);
+      setHelpAnchor(null);
       setIsOpen(false);
     }, 0);
 
@@ -248,7 +406,7 @@ export default function OnboardingTour() {
       window.clearTimeout(closeTimer);
       window.clearTimeout(openTimer);
     };
-  }, [pathname, startTourForPath]);
+  }, [clearPendingCloseTimers, pathname, startTourForPath]);
 
   // Manual trigger via the (?) button in AppNavigation
   useEffect(() => {
@@ -261,7 +419,7 @@ export default function OnboardingTour() {
 
   // Recalculate cutout & popover position whenever step changes, scrolls, or resizes
   const measureCurrentTarget = useCallback(() => {
-    if (!isOpen || !activeStep) return;
+    if (!isOpen || isClosingToHelp || !activeStep) return;
     const el = document.querySelector<HTMLElement>(activeStep.target);
     if (!el || !isElementVisible(el)) {
       // Skip missing element gracefully
@@ -279,11 +437,11 @@ export default function OnboardingTour() {
     const popW = popoverRef.current?.offsetWidth || Math.min(368, window.innerWidth - 28);
     const popH = popoverRef.current?.offsetHeight || 230;
     setPopoverPos(computePopoverCoords(nextCutout, popW, popH, activeStep.placement ?? "auto"));
-  }, [activeStep, closeTour, isOpen, stepIndex, steps.length]);
+  }, [activeStep, closeTour, isClosingToHelp, isOpen, stepIndex, steps.length]);
 
   // Scroll target smoothly into viewport on step change & animate cutout smoothly during scroll
   useEffect(() => {
-    if (!isOpen || !activeStep) return;
+    if (!isOpen || isClosingToHelp || !activeStep) return;
     const el = document.querySelector<HTMLElement>(activeStep.target);
     if (!el || !isElementVisible(el)) {
       const skipTimer = window.setTimeout(() => {
@@ -334,11 +492,11 @@ export default function OnboardingTour() {
       window.removeEventListener("scroll", measureCurrentTarget, true);
       window.removeEventListener("resize", measureCurrentTarget);
     };
-  }, [activeStep, closeTour, isOpen, measureCurrentTarget, stepIndex, steps.length]);
+  }, [activeStep, closeTour, isClosingToHelp, isOpen, measureCurrentTarget, stepIndex, steps.length]);
 
   // Re-measure popover height after text content updates (including language switch)
   useEffect(() => {
-    if (!isOpen || !cutout || !activeStep) return;
+    if (!isOpen || isClosingToHelp || !cutout || !activeStep) return;
     const id = window.requestAnimationFrame(() => {
       if (!popoverRef.current) return;
       const popW = popoverRef.current.offsetWidth || 368;
@@ -347,11 +505,11 @@ export default function OnboardingTour() {
       setPopoverPos(nextPos);
     });
     return () => window.cancelAnimationFrame(id);
-  }, [isOpen, cutout, activeStep, language]);
+  }, [isOpen, isClosingToHelp, cutout, activeStep, language]);
 
   // Keyboard navigation (Right/Enter/Space = next, Left = prev, Esc = close)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isClosingToHelp) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -366,7 +524,7 @@ export default function OnboardingTour() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeTour, isOpen, nextStep, prevStep]);
+  }, [closeTour, isClosingToHelp, isOpen, nextStep, prevStep]);
 
   if (!isOpen || !activeStep || !cutout || typeof document === "undefined") {
     return null;
@@ -388,11 +546,20 @@ export default function OnboardingTour() {
       : undefined;
 
   return createPortal(
-    <div className="spotlight-root" role="presentation">
+    <div
+      className={`spotlight-root phase-${closingPhase} ${isClosingToHelp ? "is-closing-to-help" : ""}`}
+      role="presentation"
+    >
       {/* Click-anywhere backdrop catcher: clicking outside the popover smoothly advances */}
       <div
         className="spotlight-click-layer"
-        onClick={nextStep}
+        onClick={
+          closingPhase === "docked" || closingPhase === "fading"
+            ? finishCloseImmediately
+            : isClosingToHelp
+              ? undefined
+              : nextStep
+        }
         aria-label={t("Nhấn chuột để chuyển sang hướng dẫn tiếp theo", "Click anywhere to continue walkthrough")}
       />
 
@@ -411,25 +578,31 @@ export default function OnboardingTour() {
         <span className="spotlight-pulse-ring" style={{ borderRadius: `${cutout.radius}px` }} />
       </div>
 
-      {/* Contextual Popover Tooltip */}
-      <section
-        ref={popoverRef}
-        className={`spotlight-popover ${popoverPos?.isMobileSheet ? (popoverPos.mobileDockTop ? "is-mobile-sheet is-mobile-top" : "is-mobile-sheet") : ""} placement-${popoverPos?.placement ?? "bottom"}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="spotlight-tour-title"
-        style={
-          popoverPos
-            ? popoverPos.isMobileSheet
-              ? undefined
-              : {
-                  left: `${popoverPos.left}px`,
-                  top: `${popoverPos.top}px`,
+      {/* Contextual Popover Tooltip (shrinks & flies cleanly into the (?) button on finish) */}
+      {(closingPhase === "idle" || closingPhase === "flying") && (
+        <section
+          ref={popoverRef}
+          className={`spotlight-popover ${closingPhase === "flying" ? "is-closing-to-help" : ""} ${closingPhase === "flying" && dockTransform ? "is-flying-to-help" : ""} ${popoverPos?.isMobileSheet ? (popoverPos.mobileDockTop ? "is-mobile-sheet is-mobile-top" : "is-mobile-sheet") : ""} placement-${popoverPos?.placement ?? "bottom"}`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="spotlight-tour-title"
+          style={
+            popoverPos
+              ? {
+                  ...(popoverPos.isMobileSheet
+                    ? {}
+                    : {
+                        left: `${popoverPos.left}px`,
+                        top: `${popoverPos.top}px`,
+                      }),
+                  ...(closingPhase === "flying" && dockTransform
+                    ? { transform: dockTransform }
+                    : {}),
                 }
-            : { opacity: 0, pointerEvents: "none" }
-        }
-        onClick={(e) => e.stopPropagation()}
-      >
+              : { opacity: 0, pointerEvents: "none" }
+          }
+          onClick={(e) => e.stopPropagation()}
+        >
         {popoverPos && !popoverPos.isMobileSheet && popoverPos.placement !== "center" && (
           <span
             className={`spotlight-arrow arrow-${popoverPos.placement}`}
@@ -518,7 +691,34 @@ export default function OnboardingTour() {
             </button>
           </div>
         </div>
-      </section>
+        </section>
+      )}
+
+      {/* Docked Callout Pill next to (?) after tour shrinks into the button */}
+      {(closingPhase === "docked" || closingPhase === "fading") && helpAnchor && (
+        <div
+          className={`spotlight-dock-callout ${helpAnchor.arrowOnBottom ? "is-above" : ""}`}
+          style={{
+            ...(helpAnchor.top !== undefined ? { top: `${helpAnchor.top}px` } : {}),
+            ...(helpAnchor.bottom !== undefined ? { bottom: `${helpAnchor.bottom}px` } : {}),
+            right: `${helpAnchor.right}px`,
+          }}
+          role="status"
+        >
+          <span
+            className={`spotlight-dock-caret ${helpAnchor.arrowOnBottom ? "is-bottom" : ""}`}
+            style={{ right: `${helpAnchor.arrowRight}px` }}
+            aria-hidden="true"
+          />
+          <Sparkles size={13} aria-hidden="true" />
+          <span>
+            {t(
+              "Mở lại hướng dẫn bất cứ lúc nào tại đây",
+              "Reopen this guide anytime here"
+            )}
+          </span>
+        </div>
+      )}
     </div>,
     document.body
   );
