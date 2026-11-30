@@ -25,6 +25,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IButtonInteractionObserver _buttonObserver;
     private SdkClient? _client;
+    private int _joiningChannels;
 
     public class UserRoleplaySession
     {
@@ -59,6 +60,17 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
     }
 
     public static string GetRoleplaySessionKey(long channelId, string senderId) => $"{channelId}_{senderId}";
+
+    /// <summary>
+    /// Chỉ tự động join chat realtime cho DM hoặc kênh/thread Private không phải kênh thoại/stream.
+    /// </summary>
+    public static bool ShouldAutoJoinChannel(long clanId, int channelPrivate, int channelType)
+    {
+        if (channelType is 4 or 6 or 10)
+            return false;
+
+        return clanId == 0 || channelPrivate > 0;
+    }
 
     /// <summary>
     /// Phân giải định tuyến loại lệnh từ tin nhắn Mezon để kiểm soát dispatch chính xác và hỗ trợ unit test.
@@ -139,6 +151,11 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
             {
                 _logger.LogInformation("✅ [MezonBot] Kết nối Gateway Mezon thành công/đã phục hồi!");
                 retryCount = 0;
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(1500);
+                    await EnsureDmChannelsJoinedAsync();
+                });
                 return Task.CompletedTask;
             }
 
@@ -241,15 +258,100 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
     private async Task EnsureDmChannelsJoinedAsync()
     {
         if (_client == null) return;
+        if (Interlocked.CompareExchange(ref _joiningChannels, 1, 0) != 0) return;
+
         try
         {
             var engineProp = typeof(SdkClient).GetProperty("Engine", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             var engine = engineProp?.GetValue(_client) as Mezon.Net.Client.MezonClient;
-            if (engine == null) return;
 
             var joinedCount = 0;
+            var scannedClanCount = 0;
+            var joinedChannelIds = new HashSet<long>();
 
-            // 1. Quét từ DmChannelManager của SDK
+            async Task TryJoinChannelAsync(long clanId, long channelId, int channelType, int channelPrivate, string label)
+            {
+                if (channelId <= 0 || !ShouldAutoJoinChannel(clanId, channelPrivate, channelType) || !joinedChannelIds.Add(channelId))
+                    return;
+
+                ChannelClanMap[channelId] = clanId;
+                try
+                {
+                    var sdkChannel = await _client.GetChannelAsync(channelId);
+                    if (sdkChannel != null)
+                    {
+                        await sdkChannel.JoinAsync();
+                    }
+                    else if (engine != null)
+                    {
+                        await engine.JoinChannelChatRtAsync(new ChannelJoinParams(
+                            clanId: clanId,
+                            channelId: channelId,
+                            channelType: channelType,
+                            isPublic: channelPrivate == 0 && clanId > 0
+                        ));
+                    }
+                    else
+                    {
+                        return;
+                    }
+
+                    joinedCount++;
+                    _logger.LogInformation(
+                        "🔗 [MezonBot] Đã kết nối lắng nghe kênh {Label} (Channel {ChannelId}, Clan {ClanId}, Private {Private}).",
+                        string.IsNullOrWhiteSpace(label) ? "DM/Private" : label,
+                        channelId,
+                        clanId,
+                        channelPrivate);
+                }
+                catch (Exception exJoin)
+                {
+                    _logger.LogWarning(exJoin, "⚠️ [MezonBot] Không thể join kênh {ChannelId} (Clan {ClanId})", channelId, clanId);
+                }
+            }
+
+            // 1. Quét tất cả Clan để tự động join lại toàn bộ kênh Private/Thread (kể cả sau restart/reconnect)
+            try
+            {
+                var clanIds = new HashSet<long>();
+                var clanList = await _client.ListClanDescsAsync(new ListClanDescParams(limit: 100));
+                foreach (var c in clanList.Clandesc)
+                {
+                    if (c.ClanId > 0) clanIds.Add(c.ClanId);
+                }
+
+                if (long.TryParse(_options.ClanId, out var configuredClanId) && configuredClanId > 0)
+                {
+                    clanIds.Add(configuredClanId);
+                }
+
+                foreach (var clanId in clanIds)
+                {
+                    scannedClanCount++;
+                    try
+                    {
+                        var clan = await _client.GetClanAsync(clanId);
+                        var channelsResp = clan != null
+                            ? await clan.LoadChannelsAsync()
+                            : await _client.ListChannelDescsAsync(new ListChannelDescsParams(limit: 100, clanId: clanId));
+
+                        foreach (var ch in channelsResp.Channeldesc)
+                        {
+                            await TryJoinChannelAsync(ch.ClanId, ch.ChannelId, ch.Type, ch.ChannelPrivate, ch.ChannelLabel ?? string.Empty);
+                        }
+                    }
+                    catch (Exception exClan)
+                    {
+                        _logger.LogWarning(exClan, "⚠️ [MezonBot] Lỗi khi tải danh sách kênh của Clan {ClanId}", clanId);
+                    }
+                }
+            }
+            catch (Exception exClans)
+            {
+                _logger.LogWarning(exClans, "⚠️ [MezonBot] Lỗi khi quét danh sách Clan lúc khởi động");
+            }
+
+            // 2. Quét từ DmChannelManager của SDK
             var dmProp = typeof(SdkClient).GetProperty("DmChannels", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             var dmManager = dmProp?.GetValue(_client);
             if (dmManager != null)
@@ -260,65 +362,44 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 {
                     foreach (var dmObj in dmList)
                     {
-                        var chIdProp = dmObj.GetType().GetProperty("ChannelId");
-                        var typeProp = dmObj.GetType().GetProperty("Type");
-                        var clanIdProp = dmObj.GetType().GetProperty("ClanId");
-                        var privProp = dmObj.GetType().GetProperty("ChannelPrivate");
-
-                        var chId = (long)(chIdProp?.GetValue(dmObj) ?? 0L);
-                        var chType = (int)(typeProp?.GetValue(dmObj) ?? 0);
-                        var cId = (long)(clanIdProp?.GetValue(dmObj) ?? 0L);
-                        var priv = (int)(privProp?.GetValue(dmObj) ?? 0);
-
-                        if (chId > 0)
-                        {
-                            ChannelClanMap[chId] = cId;
-                            await engine.JoinChannelChatRtAsync(new ChannelJoinParams(
-                                clanId: cId,
-                                channelId: chId,
-                                channelType: chType,
-                                isPublic: priv == 0 && cId > 0
-                            ));
-                            joinedCount++;
-                            _logger.LogInformation("🔗 [MezonBot] Đã kết nối lắng nghe kênh DM {ChannelId} thành công!", chId);
-                        }
+                        var chId = (long)(dmObj.GetType().GetProperty("ChannelId")?.GetValue(dmObj) ?? 0L);
+                        var chType = (int)(dmObj.GetType().GetProperty("Type")?.GetValue(dmObj) ?? 0);
+                        var cId = (long)(dmObj.GetType().GetProperty("ClanId")?.GetValue(dmObj) ?? 0L);
+                        var priv = (int)(dmObj.GetType().GetProperty("ChannelPrivate")?.GetValue(dmObj) ?? 0);
+                        await TryJoinChannelAsync(cId, chId, chType, priv, "DM");
                     }
                 }
             }
 
-            // 2. Dự phòng: Quét từ ListChannelByUserIdAsync
-            try
+            // 3. Dự phòng: Quét từ ListChannelByUserIdAsync
+            if (engine != null)
             {
-                var userChannels = await engine.ListChannelByUserIdAsync();
-                if (userChannels.Channeldesc.Count > 0)
+                try
                 {
-                    foreach (var ch in userChannels.Channeldesc)
+                    var userChannels = await engine.ListChannelByUserIdAsync();
+                    if (userChannels.Channeldesc.Count > 0)
                     {
-                        if (ch.ClanId == 0 || ch.ChannelPrivate > 0)
+                        foreach (var ch in userChannels.Channeldesc)
                         {
-                            ChannelClanMap[ch.ChannelId] = ch.ClanId;
-                            await engine.JoinChannelChatRtAsync(new ChannelJoinParams(
-                                clanId: ch.ClanId,
-                                channelId: ch.ChannelId,
-                                channelType: ch.Type,
-                                isPublic: ch.ChannelPrivate == 0 && ch.ClanId > 0
-                            ));
-                            joinedCount++;
-                            _logger.LogInformation("🔗 [MezonBot] Đã kết nối lắng nghe kênh DM/Private {ChannelId} thành công!", ch.ChannelId);
+                            await TryJoinChannelAsync(ch.ClanId, ch.ChannelId, ch.Type, ch.ChannelPrivate, ch.ChannelLabel ?? "DM/Private");
                         }
                     }
                 }
-            }
-            catch (Exception exUser)
-            {
-                _logger.LogDebug(exUser, "ListChannelByUserIdAsync quét hoàn tất.");
+                catch (Exception exUser)
+                {
+                    _logger.LogDebug(exUser, "ListChannelByUserIdAsync quét hoàn tất.");
+                }
             }
 
-            _logger.LogInformation("✅ [MezonBot] Tổng cộng đã kích hoạt lắng nghe {Count} kênh DM/Private.", joinedCount);
+            _logger.LogInformation("✅ [MezonBot] Tổng cộng đã kích hoạt lắng nghe {Count} kênh DM/Private trên {ClanCount} Clan.", joinedCount, scannedClanCount);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "⚠️ [MezonBot] Lỗi khi quét danh sách kênh DM lúc khởi động");
+            _logger.LogWarning(ex, "⚠️ [MezonBot] Lỗi khi quét danh sách kênh DM/Private lúc khởi động");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _joiningChannels, 0);
         }
     }
 
@@ -328,8 +409,17 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
         {
             UserChannelAddedResponse response = (UserChannelAddedResponse)eventData;
             var ch = response.ChannelDesc;
-            if (ch.ClanId == 0 || ch.ChannelPrivate > 0)
+            if (ShouldAutoJoinChannel(ch.ClanId, ch.ChannelPrivate, ch.Type))
             {
+                ChannelClanMap[ch.ChannelId] = ch.ClanId;
+                var sdkChannel = _client != null ? await _client.GetChannelAsync(ch.ChannelId) : null;
+                if (sdkChannel != null)
+                {
+                    await sdkChannel.JoinAsync();
+                    _logger.LogInformation("🔗 [MezonBot] Đã tự động kết nối lắng nghe kênh mới {ChannelId} (Clan {ClanId})!", ch.ChannelId, ch.ClanId);
+                    return;
+                }
+
                 var engineProp = typeof(SdkClient).GetProperty("Engine", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
                 var engine = engineProp?.GetValue(_client) as Mezon.Net.Client.MezonClient;
                 if (engine != null)
@@ -340,7 +430,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                         channelType: ch.Type,
                         isPublic: ch.ChannelPrivate == 0 && ch.ClanId > 0
                     ));
-                    _logger.LogInformation("🔗 [MezonBot] Đã tự động kết nối lắng nghe kênh DM mới {ChannelId}!", ch.ChannelId);
+                    _logger.LogInformation("🔗 [MezonBot] Đã tự động kết nối lắng nghe kênh DM/Private mới {ChannelId}!", ch.ChannelId);
                 }
             }
         }

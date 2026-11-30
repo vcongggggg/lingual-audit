@@ -197,4 +197,22 @@ public class MezonBotCommandDispatchTests
         // Phải gọi ProcessDailyCheckinAsync để tiến hành điểm danh và nhận +20 XP
         userStreakServiceMock.Verify(s => s.ProcessDailyCheckinAsync(mezonUserId, displayName), Times.Once);
     }
+
+    [Theory]
+    [InlineData(2116390030292291584L, 1, 1, true)]  // Private clan text channel
+    [InlineData(2116390030292291584L, 1, 7, true)]  // Private clan thread
+    [InlineData(0L, 0, 3, true)]                    // Direct message channel
+    [InlineData(2116390030292291584L, 0, 1, false)] // Public clan text channel
+    [InlineData(2116390030292291584L, 1, 4, false)] // Private voice channel
+    [InlineData(2116390030292291584L, 1, 6, false)] // Private streaming/voice channel
+    [InlineData(2116390030292291584L, 1, 10, false)] // Private meeting/streaming channel
+    public void ShouldAutoJoinChannel_MatchesDmAndPrivateNonVoiceChannelsOnly(
+        long clanId,
+        int channelPrivate,
+        int channelType,
+        bool expected)
+    {
+        var actual = MezonBotWorker.ShouldAutoJoinChannel(clanId, channelPrivate, channelType);
+        actual.Should().Be(expected);
+    }
 }
