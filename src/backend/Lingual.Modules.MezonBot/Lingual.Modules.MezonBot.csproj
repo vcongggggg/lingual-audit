@@ -16,6 +16,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Data\Grammar\*.tsv" />
+    <EmbeddedResource Include="Data\Grammar\*.json" />
+    <InternalsVisibleTo Include="Lingual.Modules.MezonBot.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Lingual.SharedKernel\Lingual.SharedKernel.csproj" />
     <ProjectReference Include="..\Lingual.Persistence\Lingual.Persistence.csproj" />
     <ProjectReference Include="..\Lingual.Infrastructure\Lingual.Infrastructure.csproj" />

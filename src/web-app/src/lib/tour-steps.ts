@@ -2,6 +2,7 @@ export type TourPageKey =
   | "home"
   | "words"
   | "learn"
+  | "grammar"
   | "quiz"
   | "games"
   | "arena"
@@ -31,6 +32,7 @@ export function resolveTourPageKey(pathname: string): TourPageKey {
   if (pathname === "/") return "home";
   if (pathname === "/words") return "words";
   if (pathname === "/learn") return "learn";
+  if (pathname === "/grammar" || pathname.startsWith("/grammar/")) return "grammar";
   if (pathname === "/quiz") return "quiz";
   if (pathname === "/games") return "games";
   if (pathname === "/arena") return "arena";
@@ -59,9 +61,9 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           titleVi: "Thanh điều hướng 6 khu vực học tập",
           titleEn: "6 Core Learning Destinations",
           descVi:
-            "Chuyển nhanh giữa Trang tổng quan, Học từ (Kho từ & Flashcard), Luyện tập (Quiz), Đấu trường (Game Center & 1vs1), Gia sư LingLing AI và Giải đấu.",
+            "Chuyển nhanh giữa Trang tổng quan, Học từ (Kho từ & Flashcard), Ngữ pháp, Đấu trường (Game Center & 1vs1), Gia sư LingLing AI và Giải đấu.",
           descEn:
-            "Jump quickly between Overview, Vocabulary (Library & Flashcards), Practice (Quiz), Arena (Game Center & 1v1), LingLing AI Tutor, and Leaderboard.",
+            "Jump quickly between Overview, Vocabulary (Library & Flashcards), Grammar, Arena (Game Center & 1v1), LingLing AI Tutor, and Leaderboard.",
           tipVi: "Nút dấu hỏi (?) góc phải thanh điều hướng luôn sẵn sàng mở lại hướng dẫn cho trang bạn đang xem.",
           tipEn: "The (?) button on the top bar reopens the interactive walkthrough for your current page anytime.",
           placement: "bottom",
@@ -601,6 +603,40 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
         },
       ];
 
+    case "grammar":
+      return [
+        {
+          id: "grammar-header",
+          target: '[data-tour="grammar-header"]',
+          badgeVi: "LỘ TRÌNH NGỮ PHÁP",
+          badgeEn: "GRAMMAR PATH",
+          titleVi: "Học ngữ pháp bài bản theo cấp độ CEFR",
+          titleEn: "Structured CEFR Grammar Curriculum",
+          descVi:
+            "Chọn trình độ A1–C1 hoặc tìm theo chủ điểm để đọc hướng dẫn chi tiết, xem ví dụ phân tích và làm bài quiz kiểm tra ngay.",
+          descEn:
+            "Filter by A1–C1 level or search topics to study clear guides, worked examples, and instant-feedback quizzes.",
+          placement: "bottom",
+          padding: 10,
+          radius: 18,
+        },
+        {
+          id: "grammar-nav",
+          target: '[data-tour="nav-tabs"]',
+          badgeVi: "ĐIỀU HƯỚNG",
+          badgeEn: "NAVIGATION",
+          titleVi: "Chuyển tiếp sang Đấu trường & LingLing AI",
+          titleEn: "Jump to Arena & LingLing AI",
+          descVi:
+            "Bạn có thể chuyển sang Học từ, Đấu trường (Game Center & 1vs1) hoặc LingLing AI bất cứ lúc nào từ thanh điều hướng phía trên.",
+          descEn:
+            "Switch to Vocabulary, Arena (Games & 1v1), or LingLing AI anytime from the top navigation bar.",
+          placement: "bottom",
+          padding: 8,
+          radius: 14,
+        },
+      ];
+
     default:
       return [
         {
@@ -611,9 +647,9 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           titleVi: "Khám phá các khu vực của LinguaMezon",
           titleEn: "Explore LinguaMezon Sections",
           descVi:
-            "Sử dụng thanh điều hướng trên cùng để chuyển sang Tổng quan, Học từ (Thư viện & Flashcard), Luyện tập (Quiz), Đấu trường (Game Center & 1vs1), LingLing AI hoặc Giải đấu.",
+            "Sử dụng thanh điều hướng trên cùng để chuyển sang Tổng quan, Học từ (Thư viện & Flashcard), Ngữ pháp, Đấu trường (Game Center & 1vs1), LingLing AI hoặc Giải đấu.",
           descEn:
-            "Use the top navigation bar to move between Overview, Vocabulary (Library & Flashcards), Practice (Quiz), Arena (Games & 1v1), LingLing AI, and Leaderboard.",
+            "Use the top navigation bar to move between Overview, Vocabulary (Library & Flashcards), Grammar, Arena (Games & 1v1), LingLing AI, and Leaderboard.",
           placement: "bottom",
           padding: 8,
           radius: 14,

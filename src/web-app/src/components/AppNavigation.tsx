@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
+  BookOpenCheck,
   Trophy,
-  NotebookTabs,
   House,
   Bot,
   Languages,
@@ -21,7 +21,7 @@ import { triggerOnboardingTour } from "@/components/OnboardingTour";
 const NAV_ITEMS = [
   { href: "/", matchPaths: ["/"], labels: { vi: "Tổng quan", en: "Overview" }, icon: House },
   { href: "/words", matchPaths: ["/words", "/learn"], labels: { vi: "Học từ", en: "Vocabulary" }, icon: BookOpen },
-  { href: "/quiz", matchPaths: ["/quiz"], labels: { vi: "Luyện tập", en: "Practice" }, icon: NotebookTabs },
+  { href: "/grammar", matchPaths: ["/grammar"], labels: { vi: "Ngữ pháp", en: "Grammar" }, icon: BookOpenCheck },
   { href: "/games", matchPaths: ["/games", "/arena"], labels: { vi: "Đấu trường", en: "Arena" }, icon: Gamepad2 },
   { href: "/tutor", matchPaths: ["/tutor"], labels: { vi: "LingLing AI", en: "LingLing AI" }, icon: Bot },
   { href: "/leaderboard", matchPaths: ["/leaderboard"], labels: { vi: "Giải đấu", en: "Leaderboard" }, icon: Trophy },
@@ -42,7 +42,7 @@ export default function AppNavigation() {
       {/* Main Navigation Links (6 compact primary tabs) */}
       <div className="app-nav-items" data-tour="nav-tabs">
         {NAV_ITEMS.map(({ href, matchPaths, labels, icon: Icon }) => {
-          const active = matchPaths.includes(pathname);
+          const active = matchPaths.some((path) => pathname === path || (path !== "/" && pathname.startsWith(`${path}/`)));
           return (
             <Link
               key={href}
