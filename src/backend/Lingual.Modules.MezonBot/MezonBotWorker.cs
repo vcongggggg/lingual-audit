@@ -434,7 +434,7 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                      text.Equals("/bxh", StringComparison.OrdinalIgnoreCase))
             {
                 var senderId = data.SenderId.ToString();
-                await HandleLeaderboardCommandAsync(data.ChannelId, senderId);
+                await HandleLeaderboardCommandAsync(data.ChannelId, senderId, data);
             }
             else if (text.StartsWith("/ask", StringComparison.OrdinalIgnoreCase) ||
                      text.StartsWith("/check", StringComparison.OrdinalIgnoreCase))

@@ -880,12 +880,20 @@ function ScrambleEngine({
   const [score, setScore] = useState(0);
   const sentences = useMemo(() => {
     const fromDb = dbData?.questions || [];
-    return fromDb.map((q) => ({
-      id: q.id,
-      prompt: q.prompt,
-      tokens: q.tokens || (q.answer || q.prompt).split(' '),
-      answer: q.answer || q.prompt,
-    }));
+    return fromDb.map((q) => {
+      const primary = q.answer || q.prompt;
+      const acceptedAnswers =
+        Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length > 0
+          ? q.acceptedAnswers
+          : [primary];
+      return {
+        id: q.id,
+        prompt: q.prompt,
+        tokens: q.tokens || primary.split(' '),
+        answer: primary,
+        acceptedAnswers,
+      };
+    });
   }, [dbData]);
 
   const buildTokensForSentence = useCallback(
@@ -905,6 +913,7 @@ function ScrambleEngine({
   const [wrongAttempts, setWrongAttempts] = useState(0);
   const answersRef = useRef<{ questionId: string; answer: string }[]>([]);
   const endedRef = useRef(false);
+  const unslotSeqRef = useRef(0);
 
   const currentSentence = sentences[currentIndex % (sentences.length || 1)];
 
@@ -945,7 +954,7 @@ function ScrambleEngine({
     playClick();
     setFeedback(null);
     setSlottedTokens((prev) => prev.filter((_, i) => i !== index));
-    setAvailableTokens((prev) => [...prev, { id: `${Date.now()}-${text}`, text }]);
+    setAvailableTokens((prev) => [...prev, { id: `unslot-${++unslotSeqRef.current}-${text}`, text }]);
   };
 
   const handleResetSentence = () => {
@@ -972,10 +981,12 @@ function ScrambleEngine({
 
   const handleVerify = () => {
     if (!currentSentence) return;
+    const normalizeSentence = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
     const rawUserAns = slottedTokens.join(' ').trim();
-    const userAns = rawUserAns.toLowerCase();
-    const correctAns = currentSentence.answer.trim().toLowerCase();
-    const isCorrect = userAns === correctAns;
+    const userAns = normalizeSentence(rawUserAns);
+    const isCorrect = currentSentence.acceptedAnswers.some(
+      (ans) => normalizeSentence(ans) === userAns
+    );
 
     if (isCorrect) {
       playCorrect(1);
@@ -1002,9 +1013,23 @@ function ScrambleEngine({
 
   if (!currentSentence) return null;
 
-  const answerWords = currentSentence.answer.trim().split(/\s+/);
-  const firstWord = answerWords[0] || '';
-  const lastWord = answerWords[answerWords.length - 1] || '';
+  const trimmedAns = currentSentence.answer.trim();
+  const trimmedAnsLower = trimmedAns.toLowerCase();
+  const answerWords = trimmedAns.split(/\s+/);
+  const firstWord =
+    currentSentence.tokens.find((tok) => {
+      const t = tok.trim().toLowerCase();
+      return trimmedAnsLower === t || trimmedAnsLower.startsWith(`${t} `);
+    }) ||
+    answerWords[0] ||
+    '';
+  const lastWord =
+    currentSentence.tokens.find((tok) => {
+      const t = tok.trim().toLowerCase();
+      return trimmedAnsLower === t || trimmedAnsLower.endsWith(` ${t}`);
+    }) ||
+    answerWords[answerWords.length - 1] ||
+    '';
 
   return (
     <div>
