@@ -58,12 +58,12 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           target: '[data-tour="nav-tabs"]',
           badgeVi: "ĐIỀU HƯỚNG",
           badgeEn: "NAVIGATION",
-          titleVi: "Thanh điều hướng 7 khu vực học tập",
-          titleEn: "7 Core Learning Destinations",
+          titleVi: "Thanh điều hướng 6 khu vực học tập",
+          titleEn: "6 Core Learning Destinations",
           descVi:
-            "Chuyển nhanh giữa Trang tổng quan, Học từ (Kho từ & Flashcard), Ngữ pháp, Luyện tập (Quiz), Đấu trường (Game Center & 1vs1), Gia sư LingLing AI và Giải đấu.",
+            "Chuyển nhanh giữa Trang tổng quan, Học từ (Kho từ & Flashcard), Ngữ pháp, Đấu trường (Game Center & 1vs1), Gia sư LingLing AI và Giải đấu.",
           descEn:
-            "Jump quickly between Overview, Vocabulary (Library & Flashcards), Grammar, Practice (Quiz), Arena (Game Center & 1v1), LingLing AI Tutor, and Leaderboard.",
+            "Jump quickly between Overview, Vocabulary (Library & Flashcards), Grammar, Arena (Game Center & 1v1), LingLing AI Tutor, and Leaderboard.",
           tipVi: "Nút dấu hỏi (?) góc phải thanh điều hướng luôn sẵn sàng mở lại hướng dẫn cho trang bạn đang xem.",
           tipEn: "The (?) button on the top bar reopens the interactive walkthrough for your current page anytime.",
           placement: "bottom",
@@ -625,12 +625,12 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           target: '[data-tour="nav-tabs"]',
           badgeVi: "ĐIỀU HƯỚNG",
           badgeEn: "NAVIGATION",
-          titleVi: "Chuyển tiếp sang Luyện tập & Đấu trường",
-          titleEn: "Jump to Practice & Arena",
+          titleVi: "Chuyển tiếp sang Đấu trường & LingLing AI",
+          titleEn: "Jump to Arena & LingLing AI",
           descVi:
-            "Bạn có thể chuyển sang Luyện tập (Quiz 300 câu) hoặc Đấu trường bất cứ lúc nào từ thanh điều hướng phía trên.",
+            "Bạn có thể chuyển sang Học từ, Đấu trường (Game Center & 1vs1) hoặc LingLing AI bất cứ lúc nào từ thanh điều hướng phía trên.",
           descEn:
-            "Switch to Practice (300-question Quiz) or Arena anytime from the top navigation bar.",
+            "Switch to Vocabulary, Arena (Games & 1v1), or LingLing AI anytime from the top navigation bar.",
           placement: "bottom",
           padding: 8,
           radius: 14,
@@ -647,9 +647,9 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           titleVi: "Khám phá các khu vực của LinguaMezon",
           titleEn: "Explore LinguaMezon Sections",
           descVi:
-            "Sử dụng thanh điều hướng trên cùng để chuyển sang Tổng quan, Học từ (Thư viện & Flashcard), Ngữ pháp, Luyện tập (Quiz), Đấu trường (Game Center & 1vs1), LingLing AI hoặc Giải đấu.",
+            "Sử dụng thanh điều hướng trên cùng để chuyển sang Tổng quan, Học từ (Thư viện & Flashcard), Ngữ pháp, Đấu trường (Game Center & 1vs1), LingLing AI hoặc Giải đấu.",
           descEn:
-            "Use the top navigation bar to move between Overview, Vocabulary (Library & Flashcards), Grammar, Practice (Quiz), Arena (Games & 1v1), LingLing AI, and Leaderboard.",
+            "Use the top navigation bar to move between Overview, Vocabulary (Library & Flashcards), Grammar, Arena (Games & 1v1), LingLing AI, and Leaderboard.",
           placement: "bottom",
           padding: 8,
           radius: 14,
@@ -662,9 +662,9 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           titleVi: "Mở hướng dẫn khoanh vùng bất cứ lúc nào",
           titleEn: "Reopen Spotlight Guide Anytime",
           descVi:
-            "Toàn bộ 7 khu vực chính đều có hướng dẫn khoanh vùng riêng. Bấm nút (?) này bất cứ khi nào bạn cần xem lại hướng dẫn của trang hiện tại.",
+            "Toàn bộ 6 khu vực chính đều có hướng dẫn khoanh vùng riêng. Bấm nút (?) này bất cứ khi nào bạn cần xem lại hướng dẫn của trang hiện tại.",
           descEn:
-            "All 7 main sections have their own contextual spotlight walkthrough. Click (?) anytime to replay the guide for your current page.",
+            "All 6 main sections have their own contextual spotlight walkthrough. Click (?) anytime to replay the guide for your current page.",
           placement: "bottom",
           padding: 8,
           radius: 12,
