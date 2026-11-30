@@ -65,7 +65,7 @@ public sealed class GrammarPracticeService(MezonBotDbContext db)
             x["prompt"]?.GetValue<string>() ?? string.Empty,
             (x["options"] as JsonArray ?? []).OfType<JsonObject>().Select(o => new GrammarOptionDto(
                 o["key"]?.GetValue<string>() ?? string.Empty, o["text"]?.GetValue<string>() ?? string.Empty)).ToList(),
-            x["explanation"]?.GetValue<string>() ?? string.Empty,
+            JsonSerializer.SerializeToElement(x["explanation"], JsonOptions),
             x["correctKey"]?.GetValue<string>() ?? string.Empty)).ToList();
     }
 }
@@ -73,8 +73,8 @@ public sealed class GrammarPracticeService(MezonBotDbContext db)
 public sealed record GrammarTopicDto(Guid Id, Guid? ParentId, string Name, string NameVi, string Slug, string? Description, IReadOnlyList<GrammarLessonSummaryDto> Lessons);
 public sealed record GrammarLessonSummaryDto(Guid Id, string Title, string TitleVi, string Slug, string Description, string CefrLevel, short EstimatedMinutes, int QuestionCount);
 public sealed record GrammarLessonDto(Guid Id, Guid TopicId, string TopicName, string TopicNameVi, string Title, string TitleVi, string Slug, string Description, string CefrLevel, short EstimatedMinutes, JsonElement Theory, JsonElement Examples, IReadOnlyList<GrammarExerciseDto> Exercises, Guid? QuizId);
-public sealed record GrammarExerciseDto(string Id, string Prompt, IReadOnlyList<GrammarOptionDto> Options, string Explanation);
+public sealed record GrammarExerciseDto(string Id, string Prompt, IReadOnlyList<GrammarOptionDto> Options, JsonElement Explanation);
 public sealed record GrammarOptionDto(string Key, string Text);
-public sealed record GrammarAnswerDto(string QuestionId, bool IsCorrect, string CorrectAnswer, string Explanation);
+public sealed record GrammarAnswerDto(string QuestionId, bool IsCorrect, string CorrectAnswer, JsonElement Explanation);
 public sealed record GrammarAnswerRequest(string QuestionId, string Answer);
-internal sealed record GrammarExerciseData(string Id, string Prompt, IReadOnlyList<GrammarOptionDto> Options, string Explanation, string CorrectKey);
+internal sealed record GrammarExerciseData(string Id, string Prompt, IReadOnlyList<GrammarOptionDto> Options, JsonElement Explanation, string CorrectKey);

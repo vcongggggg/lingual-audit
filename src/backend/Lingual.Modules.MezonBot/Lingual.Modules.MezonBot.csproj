@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\Grammar\*.tsv" />
+    <EmbeddedResource Include="Data\Grammar\*.json" />
   </ItemGroup>
 
   <ItemGroup>
