@@ -133,11 +133,14 @@ public class GameService : IGameService
                         tokens = q.Answer.Split(' ').OrderBy(_ => Guid.NewGuid()).ToList();
                     }
 
+                    var acceptedAnswers = ParseAcceptedAnswers(q.Answer, q.SourceRef);
+
                     return new
                     {
                         id = q.Id,
                         prompt = q.Prompt,
                         answer = q.Answer,
+                        acceptedAnswers,
                         tokens,
                         level = q.Level
                     };
@@ -150,7 +153,12 @@ public class GameService : IGameService
                     questions = clientQuestions
                 };
 
-                serverTruthJson = JsonSerializer.Serialize(questions.Select(q => new { id = q.Id, answer = q.Answer }));
+                serverTruthJson = JsonSerializer.Serialize(questions.Select(q => new
+                {
+                    id = q.Id,
+                    answer = q.Answer,
+                    acceptedAnswers = ParseAcceptedAnswers(q.Answer, q.SourceRef)
+                }));
                 break;
             }
 
@@ -476,19 +484,35 @@ public class GameService : IGameService
                 var questions = doc.RootElement.EnumerateArray().ToList();
                 totalQuestions = questions.Count;
 
-                var groundTruth = questions.ToDictionary(
-                    q => q.GetProperty("id").GetString() ?? "",
-                    q => q.GetProperty("answer").GetString() ?? "",
-                    StringComparer.OrdinalIgnoreCase);
+                var groundTruth = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var q in questions)
+                {
+                    var qId = q.GetProperty("id").GetString() ?? "";
+                    var primary = q.GetProperty("answer").GetString() ?? "";
+                    var accepted = new List<string>();
+                    if (q.TryGetProperty("acceptedAnswers", out var accProp) && accProp.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var acc in accProp.EnumerateArray())
+                        {
+                            var val = acc.GetString();
+                            if (!string.IsNullOrWhiteSpace(val)) accepted.Add(val);
+                        }
+                    }
+                    if (!string.IsNullOrWhiteSpace(primary) &&
+                        !accepted.Any(a => NormalizeSentence(a) == NormalizeSentence(primary)))
+                    {
+                        accepted.Insert(0, primary);
+                    }
+                    groundTruth[qId] = accepted;
+                }
 
                 foreach (var ans in submittedAnswers)
                 {
-                    if (groundTruth.TryGetValue(ans.QuestionId, out var expected))
+                    if (groundTruth.TryGetValue(ans.QuestionId, out var expectedList))
                     {
-                        var normExpected = string.Join(" ", expected.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
-                        var normUser = string.Join(" ", ans.Answer.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+                        var normUser = NormalizeSentence(ans.Answer);
 
-                        if (normExpected == normUser)
+                        if (expectedList.Any(exp => NormalizeSentence(exp) == normUser))
                         {
                             correctCount++;
                             curConsecutive++;
@@ -978,5 +1002,51 @@ public class GameService : IGameService
             TotalXpEarned: stats.Sum(s => s.TotalXpEarned),
             ByGame: byGame
         );
+    }
+
+    private static string NormalizeSentence(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        return string.Join(" ", text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+    }
+
+    private static List<string> ParseAcceptedAnswers(string primaryAnswer, string? sourceRef)
+    {
+        var results = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        void AddIfNew(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) return;
+            var trimmed = candidate.Trim();
+            var norm = NormalizeSentence(trimmed);
+            if (norm.Length > 0 && seen.Add(norm))
+            {
+                results.Add(trimmed);
+            }
+        }
+
+        AddIfNew(primaryAnswer);
+
+        if (!string.IsNullOrWhiteSpace(sourceRef) && sourceRef.TrimStart().StartsWith('['))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<string>>(sourceRef);
+                if (parsed != null)
+                {
+                    foreach (var item in parsed)
+                    {
+                        AddIfNew(item);
+                    }
+                }
+            }
+            catch
+            {
+                // Keep primary answer only when SourceRef holds legacy prompt text
+            }
+        }
+
+        return results;
     }
 }
