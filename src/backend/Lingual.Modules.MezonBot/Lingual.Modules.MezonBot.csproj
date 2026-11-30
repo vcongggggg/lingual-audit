@@ -18,6 +18,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Data\Grammar\*.tsv" />
     <EmbeddedResource Include="Data\Grammar\*.json" />
+    <InternalsVisibleTo Include="Lingual.Modules.MezonBot.Tests" />
   </ItemGroup>
 
   <ItemGroup>

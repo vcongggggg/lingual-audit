@@ -7,7 +7,7 @@ import {
   ArrowLeft, ArrowRight, BookOpenCheck, Check, CheckCircle2, CircleHelp,
   Clock3, Lightbulb, ListChecks, RotateCcw, Sparkles, X, XCircle,
 } from "lucide-react";
-import { grammarApi, GrammarAnswer, GrammarContentText, GrammarLesson } from "@/lib/grammar";
+import { grammarApi, GrammarAnswer, GrammarLesson } from "@/lib/grammar";
 import { useLanguage } from "@/lib/language-context";
 
 type Tab = "guide" | "examples" | "quiz";
@@ -28,49 +28,66 @@ export default function GrammarLessonPage() {
     }
     return "";
   };
-  const [lesson, setLesson] = useState<GrammarLesson | null>(null);
+  const [lessonState, setLessonState] = useState<{ slug: string; lesson: GrammarLesson | null; failed: boolean }>({
+    slug: "",
+    lesson: null,
+    failed: false,
+  });
   const [tab, setTab] = useState<Tab>("guide");
   const [guideTab, setGuideTab] = useState<GuideTab>("overview");
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState("");
   const [feedback, setFeedback] = useState<GrammarAnswer | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
+  const [checkError, setCheckError] = useState(false);
+
+  const loading = lessonState.slug !== slug;
+  const lesson = loading ? null : lessonState.lesson;
+  const loadFailed = !loading && lessonState.failed;
+
+  const resetQuiz = () => { setIndex(0); setSelected(""); setFeedback(null); setCorrectCount(0); setCheckError(false); };
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    setError("");
     grammarApi.lesson(slug)
-      .then((value) => { if (alive) setLesson(value); })
-      .catch(() => { if (alive) setError(t("Không tải được bài học. Hãy thử tải lại.", "Could not load this lesson. Please try again.")); })
-      .finally(() => { if (alive) setLoading(false); });
+      .then((value) => {
+        if (!alive) return;
+        setLessonState({ slug, lesson: value, failed: false });
+        setTab("guide");
+        setGuideTab("overview");
+        setIndex(0);
+        setSelected("");
+        setFeedback(null);
+        setCorrectCount(0);
+        setCheckError(false);
+      })
+      .catch(() => {
+        if (alive) setLessonState({ slug, lesson: null, failed: true });
+      });
     return () => { alive = false; };
-  }, [slug, t]);
+  }, [slug]);
 
   const checkAnswer = async () => {
     const question = lesson?.exercises[index];
     if (!lesson || !question || !selected || sending) return;
     setSending(true);
-    setError("");
+    setCheckError(false);
     try {
       const result = await grammarApi.answer(lesson.slug, question.id, selected);
       setFeedback(result);
       if (result.isCorrect) setCorrectCount((score) => score + 1);
     } catch {
-      setError(t("Chưa kiểm tra được câu trả lời. Hãy thử lại.", "Could not check that answer. Please try again."));
+      setCheckError(true);
     } finally {
       setSending(false);
     }
   };
 
-  const resetQuiz = () => { setIndex(0); setSelected(""); setFeedback(null); setCorrectCount(0); setError(""); };
-  const nextQuestion = () => { setIndex((value) => value + 1); setSelected(""); setFeedback(null); };
+  const nextQuestion = () => { setIndex((value) => value + 1); setSelected(""); setFeedback(null); setCheckError(false); };
 
   if (loading) return <main className="mx-auto max-w-5xl px-4 py-16 text-center text-[#707568]">{t("Đang tải bài học…", "Loading lesson…")}</main>;
-  if (!lesson) return <main className="mx-auto max-w-5xl px-4 py-12"><Link href="/grammar" className="inline-flex items-center gap-2 text-sm font-bold text-[#536347]"><ArrowLeft size={16} />{t("Về lộ trình Grammar", "Back to Grammar")}</Link><p className="mt-8 rounded-2xl bg-white p-6">{error || t("Không tìm thấy bài học.", "Lesson not found.")}</p></main>;
+  if (!lesson) return <main className="mx-auto max-w-5xl px-4 py-12"><Link href="/grammar" className="inline-flex items-center gap-2 text-sm font-bold text-[#536347]"><ArrowLeft size={16} />{t("Về lộ trình Grammar", "Back to Grammar")}</Link><p className="mt-8 rounded-2xl bg-white p-6">{loadFailed ? t("Không tải được bài học. Hãy thử tải lại.", "Could not load this lesson. Please try again.") : t("Không tìm thấy bài học.", "Lesson not found.")}</p></main>;
 
   const theory = lesson.theory;
   const formulaNotes = theory.formulaNotes
@@ -170,9 +187,9 @@ export default function GrammarLessonPage() {
         <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-extrabold uppercase tracking-wider text-[#7c8660]">{t("Luyện tập có phản hồi", "Practice with feedback")}</p><p className="mt-1 text-sm text-[#747a6d]">{t("Chọn đáp án, sau đó đọc giải thích trước khi sang câu tiếp theo.", "Choose an answer, then read the explanation before moving on.")}</p></div><span className="rounded-full bg-[#f0f2e8] px-3 py-1.5 text-xs font-extrabold text-[#596347]">{correctCount} {t("đúng", "correct")}</span></div>
         <div className="mt-6 flex items-center justify-between text-xs font-bold text-[#72796b]"><span>{t("Câu", "Question")} {index + 1} / {lesson.exercises.length}</span><span>{lesson.cefrLevel}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#e9ecdf]"><div className="h-full rounded-full bg-[#879568] transition-all" style={{ width: `${Math.max(completionPercent, 12)}%` }} /></div>
         <h2 className="mt-7 text-xl font-extrabold leading-8 text-[#2c3a30] sm:text-2xl">{question.prompt}</h2>
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">{question.options.map((option) => <button key={option.key} disabled={!!feedback} onClick={() => setSelected(option.key)} className={`flex items-start gap-3 rounded-2xl border p-4 text-left text-sm font-semibold leading-6 transition ${feedback && feedback.correctAnswer === option.text ? "border-emerald-300 bg-emerald-50 text-emerald-950" : feedback && selected === option.key ? "border-rose-200 bg-rose-50 text-rose-950" : selected === option.key ? "border-[#78865e] bg-[#f1f4e8] text-[#334131]" : "border-[#e5e9df] text-[#475145] hover:border-[#b8c49a] hover:bg-[#f8f9f4]"}`}><span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#edf0e5] text-xs font-extrabold text-[#697650]">{feedback && feedback.correctAnswer === option.text ? <Check size={15} /> : feedback && selected === option.key ? <X size={15} /> : option.key}</span><span>{option.text}</span></button>)}</div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">{question.options.map((option) => <button key={option.key} disabled={!!feedback} onClick={() => setSelected(option.key)} className={`flex items-start gap-3 rounded-2xl border p-4 text-left text-sm font-semibold leading-6 transition ${feedback && feedback.correctKey === option.key ? "border-emerald-300 bg-emerald-50 text-emerald-950" : feedback && selected === option.key ? "border-rose-200 bg-rose-50 text-rose-950" : selected === option.key ? "border-[#78865e] bg-[#f1f4e8] text-[#334131]" : "border-[#e5e9df] text-[#475145] hover:border-[#b8c49a] hover:bg-[#f8f9f4]"}`}><span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#edf0e5] text-xs font-extrabold text-[#697650]">{feedback && feedback.correctKey === option.key ? <Check size={15} /> : feedback && selected === option.key ? <X size={15} /> : option.key}</span><span>{option.text}</span></button>)}</div>
         {feedback && <div role="status" className={`mt-5 rounded-2xl p-4 ${feedback.isCorrect ? "bg-emerald-50 text-emerald-950" : "bg-amber-50 text-amber-950"}`}><p className="flex items-center gap-2 font-extrabold">{feedback.isCorrect ? <CheckCircle2 size={18} /> : <XCircle size={18} />}{feedback.isCorrect ? t("Chính xác!", "Correct!") : `${t("Đáp án đúng", "Correct answer")}: ${feedback.correctAnswer}`}</p><p className="mt-2 text-sm leading-7">{contentText(feedback.explanation)}</p></div>}
-        {error && <p role="alert" className="mt-4 text-sm text-rose-800">{error}</p>}
+        {checkError && <p role="alert" className="mt-4 text-sm text-rose-800">{t("Chưa kiểm tra được câu trả lời. Hãy thử lại.", "Could not check that answer. Please try again.")}</p>}
         <div className="mt-6 flex justify-end">{feedback ? <button onClick={nextQuestion} className="inline-flex items-center gap-2 rounded-xl bg-[#26392f] px-5 py-3 text-sm font-bold text-white">{t("Câu tiếp theo", "Next question")}<ArrowRight size={16} /></button> : <button onClick={checkAnswer} disabled={!selected || sending} className="rounded-xl bg-[#26392f] px-5 py-3 text-sm font-bold text-white disabled:opacity-40">{sending ? t("Đang kiểm tra…", "Checking…") : t("Kiểm tra đáp án", "Check answer")}</button>}</div>
       </>}
     </section>}

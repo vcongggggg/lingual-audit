@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
+  BookOpenCheck,
   Trophy,
   NotebookTabs,
   House,
@@ -21,7 +22,8 @@ import { triggerOnboardingTour } from "@/components/OnboardingTour";
 const NAV_ITEMS = [
   { href: "/", matchPaths: ["/"], labels: { vi: "Tổng quan", en: "Overview" }, icon: House },
   { href: "/words", matchPaths: ["/words", "/learn"], labels: { vi: "Học từ", en: "Vocabulary" }, icon: BookOpen },
-  { href: "/grammar", matchPaths: ["/grammar"], labels: { vi: "Grammar", en: "Grammar" }, icon: NotebookTabs },
+  { href: "/grammar", matchPaths: ["/grammar"], labels: { vi: "Ngữ pháp", en: "Grammar" }, icon: BookOpenCheck },
+  { href: "/quiz", matchPaths: ["/quiz"], labels: { vi: "Luyện tập", en: "Practice" }, icon: NotebookTabs },
   { href: "/games", matchPaths: ["/games", "/arena"], labels: { vi: "Đấu trường", en: "Arena" }, icon: Gamepad2 },
   { href: "/tutor", matchPaths: ["/tutor"], labels: { vi: "LingLing AI", en: "LingLing AI" }, icon: Bot },
   { href: "/leaderboard", matchPaths: ["/leaderboard"], labels: { vi: "Giải đấu", en: "Leaderboard" }, icon: Trophy },

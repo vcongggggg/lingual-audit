@@ -2697,45 +2697,45 @@
   {
     "slug": "comparative",
     "decisionGuide": {
-      "en": "Compare two people or things. Choose the form by checking meaning and “short adjective + -er + than; more + long adjective + than,” not by relying on a keyword alone.",
-      "vi": "Dùng So sánh hơn để so sánh mức độ hoặc đặc điểm giữa các đối tượng; hãy xét ý nghĩa câu và cấu trúc “short adjective + -er + than; more + long adjective + than”, không chỉ dựa vào một từ nhận biết."
+      "en": "Use comparative forms to compare two people, places, things, or actions. Many short adjectives take -er and many longer adjectives use more; than introduces the second item.",
+      "vi": "Dùng dạng so sánh hơn để so sánh hai người, địa điểm, sự vật hoặc hành động. Nhiều tính từ ngắn thêm -er, tính từ dài thường dùng more; than giới thiệu đối tượng được so sánh."
     },
     "formulaNotes": {
       "en": [
         "short adjective + -er + than; more + long adjective + than",
-        "Use it for compare two items; show a difference.",
-        "Signals include than; much; far.",
-        "Do not use more with an -er form."
+        "Change y to -ier after a consonant: easy → easier.",
+        "Double a final consonant in some short adjectives: big → bigger.",
+        "Irregular forms include good → better and far → farther/further."
       ],
       "vi": [
-        "short adjective + -er + than; more + long adjective + than",
-        "Cấu trúc này thường dùng để so sánh mức độ hoặc đặc điểm giữa các đối tượng.",
-        "Ngữ cảnh thường gặp: “than; much; far”.",
-        "Không ghép more với tính từ đã mang đuôi -er/-est; chọn dạng so sánh phù hợp."
+        "Tính từ ngắn + -er + than; more + tính từ dài + than",
+        "Đổi y thành -ier sau phụ âm: easy → easier.",
+        "Gấp đôi phụ âm cuối ở một số tính từ ngắn: big → bigger.",
+        "Dạng bất quy tắc gồm good → better và far → farther/further."
       ]
     },
     "usageDetails": [
       {
-        "en": "Compare two items.",
-        "vi": "Áp dụng So sánh hơn để so sánh mức độ hoặc đặc điểm giữa các đối tượng; ví dụ: “Tàu hỏa nhanh hơn xe buýt.”"
+        "en": "Compare two items directly: This path is safer than the old road.",
+        "vi": "So sánh trực tiếp hai đối tượng: Con đường này an toàn hơn con đường cũ."
       },
       {
-        "en": "Show a difference.",
-        "vi": "Áp dụng So sánh hơn để so sánh mức độ hoặc đặc điểm giữa các đối tượng; ví dụ: “Tuyến đường này ngắn hơn đường ven biển.”"
+        "en": "Use much, far, or a lot before a comparative to emphasize a difference.",
+        "vi": "Dùng much, far hoặc a lot trước dạng so sánh hơn để nhấn mạnh khác biệt."
       },
       {
-        "en": "Compare two people or things. The form is short adjective + -er + than; more + long adjective + than.",
-        "vi": "Dùng So sánh hơn để so sánh mức độ hoặc đặc điểm giữa các đối tượng; hãy xét ý nghĩa câu và cấu trúc “short adjective + -er + than; more + long adjective + than”, không chỉ dựa vào một từ nhận biết. Ví dụ: “Phòng đọc mới yên tĩnh hơn phòng cũ.”"
+        "en": "Than can be followed by a noun, pronoun, or clause: My bag is heavier than yours.",
+        "vi": "Sau than có thể là danh từ, đại từ hoặc mệnh đề: Túi tôi nặng hơn túi của bạn."
       }
     ],
     "commonMistakes": [
       {
-        "en": "Do not use more with an -er form.",
-        "vi": "Không ghép more với tính từ đã mang đuôi -er/-est; chọn dạng so sánh phù hợp."
+        "en": "Do not combine more with an adjective that already has -er: say faster, not more faster.",
+        "vi": "Không kết hợp more với tính từ đã có -er: nói faster, không nói more faster."
       },
       {
-        "en": "Check each phrase and its function before applying Comparative.",
-        "vi": "Khi dùng So sánh hơn, hãy kiểm tra vai trò của cụm từ và ý nghĩa câu."
+        "en": "Use than, not then, to introduce the second item.",
+        "vi": "Dùng than, không dùng then, để giới thiệu đối tượng thứ hai."
       }
     ],
     "examples": [
@@ -2744,8 +2744,8 @@
         "translation": "Tàu hỏa nhanh hơn xe buýt.",
         "focus": "faster than",
         "explanation": {
-          "en": "Short adjectives often take -er.",
-          "vi": "Ví dụ này minh họa So sánh hơn: Không ghép more với tính từ đã mang đuôi -er/-est; chọn dạng so sánh phù hợp."
+          "en": "Fast is a short adjective, so its comparative form is faster; than introduces the bus.",
+          "vi": "Fast là tính từ ngắn nên dạng so sánh hơn là faster; than giới thiệu xe buýt."
         }
       },
       {
@@ -2753,8 +2753,8 @@
         "translation": "Tuyến đường này ngắn hơn đường ven biển.",
         "focus": "shorter than",
         "explanation": {
-          "en": "Short is a short adjective, so its comparative takes -er.",
-          "vi": "Short là tính từ ngắn nên dạng so sánh hơn thêm -er."
+          "en": "Short takes -er, and the sentence compares two routes.",
+          "vi": "Short thêm -er và câu này so sánh hai tuyến đường."
         }
       },
       {
@@ -2762,80 +2762,80 @@
         "translation": "Phòng đọc mới yên tĩnh hơn phòng cũ.",
         "focus": "quieter than",
         "explanation": {
-          "en": "The two rooms are compared directly using a comparative plus than.",
-          "vi": "Hai phòng được so sánh trực tiếp bằng dạng so sánh hơn đi với than."
+          "en": "Quiet forms its comparative with -er; the comparison is between two rooms.",
+          "vi": "Quiet tạo dạng so sánh hơn với -er; câu so sánh hai phòng."
         }
       }
     ],
     "exercises": [
       {
-        "prompt": "Complete the Comparative example: “A train is _____ a bus.”",
+        "prompt": "Complete the comparison: This path is _____ than the main road.",
         "options": [
-          "faster than",
-          "more faster than",
-          "fastest than",
-          "as faster as"
+          "safer",
+          "more safer",
+          "safest",
+          "as safe"
         ],
-        "answer": "faster than",
+        "answer": "safer",
         "explanation": {
-          "en": "The example uses “faster than”: Short adjectives often take -er.",
-          "vi": "Ví dụ dùng “faster than”: Ví dụ này minh họa So sánh hơn: Không ghép more với tính từ đã mang đuôi -er/-est; chọn dạng so sánh phù hợp."
+          "en": "Safer is the comparative of safe; than introduces the second route.",
+          "vi": "Safer là dạng so sánh hơn của safe; than giới thiệu tuyến đường còn lại."
         }
       },
       {
-        "prompt": "Complete the Comparative example: “This route is _____ the coastal road.”",
+        "prompt": "Which sentence correctly compares two services?",
         "options": [
-          "shorter than",
-          "more faster than",
-          "fastest than",
-          "as faster as"
+          "The express service is quicker than the local service.",
+          "The express service is more quicker than the local service.",
+          "The express service is quickest than the local service.",
+          "The express service is as quicker as the local service."
         ],
-        "answer": "shorter than",
+        "answer": "The express service is quicker than the local service.",
         "explanation": {
-          "en": "The example uses “shorter than”: Short is a short adjective, so its comparative takes -er.",
-          "vi": "Ví dụ dùng “shorter than”: Short là tính từ ngắn nên dạng so sánh hơn thêm -er."
+          "en": "Quicker is the correct -er form for a short adjective, and than marks comparison.",
+          "vi": "Quicker là dạng -er đúng của tính từ ngắn; than đánh dấu phép so sánh."
         }
       },
       {
-        "prompt": "What does “quieter than” express in this Comparative example?",
+        "prompt": "Choose the irregular comparative of good.",
         "options": [
-          "The two rooms are compared directly using a comparative plus than.",
-          "In this example, ?quieter than? it identifies the highest item in a group rather than comparing two items.",
-          "In this example, ?quieter than? it expresses equal degree rather than a difference.",
-          "In this example, ?quieter than? it describes gradual change rather than a comparison."
+          "better",
+          "gooder",
+          "more good",
+          "best than"
         ],
-        "answer": "The two rooms are compared directly using a comparative plus than.",
+        "answer": "better",
         "explanation": {
-          "en": "The focus is “quieter than”: The two rooms are compared directly using a comparative plus than.",
-          "vi": "Trọng tâm là “quieter than”: Hai phòng được so sánh trực tiếp bằng dạng so sánh hơn đi với than."
+          "en": "Good has the irregular comparative better; best is the superlative.",
+          "vi": "Good có dạng so sánh hơn bất quy tắc là better; best là dạng so sánh nhất."
         }
       },
       {
-        "prompt": "Which Vietnamese translation best matches this Comparative example? “The new reading room is quieter than the old one.”",
+        "prompt": "Which phrase correctly emphasizes a difference?",
         "options": [
-          "Phòng đọc mới yên tĩnh hơn phòng cũ.",
-          "Tàu hỏa nhanh hơn xe buýt.",
-          "Tuyến đường này ngắn hơn đường ven biển.",
-          "Đây là căn phòng yên tĩnh nhất nhà."
+          "much more convenient than",
+          "more convenient as",
+          "much convenient than",
+          "most convenient than"
         ],
-        "answer": "Phòng đọc mới yên tĩnh hơn phòng cũ.",
+        "answer": "much more convenient than",
         "explanation": {
-          "en": "This translation preserves the example’s meaning: The two rooms are compared directly using a comparative plus than.",
-          "vi": "Bản dịch “Phòng đọc mới yên tĩnh hơn phòng cũ.” giữ đúng ý nghĩa của ví dụ: Hai phòng được so sánh trực tiếp bằng dạng so sánh hơn đi với than."
+          "en": "Much can modify a comparative; the second item follows than.",
+          "vi": "Much có thể bổ nghĩa cho dạng so sánh hơn; đối tượng thứ hai đứng sau than."
         }
       },
       {
-        "prompt": "Which statement best summarizes the Comparative lesson?",
+        "prompt": "Choose the correct comparison for two hiking trails.",
         "options": [
-          "Compare two people or things.",
-          "In this example, ?quieter than? it identifies the highest item in a group rather than comparing two items.",
-          "In this example, ?quieter than? it expresses equal degree rather than a difference.",
-          "In this example, ?quieter than? it describes gradual change rather than a comparison."
+          "The northern trail is less steep than the eastern trail.",
+          "The northern trail is fewer steep than the eastern trail.",
+          "The northern trail is less steeper than the eastern trail.",
+          "The northern trail is least steep than the eastern trail."
         ],
-        "answer": "Compare two people or things.",
+        "answer": "The northern trail is less steep than the eastern trail.",
         "explanation": {
-          "en": "Compare two people or things. The structure is short adjective + -er + than; more + long adjective + than.",
-          "vi": "Dùng So sánh hơn để so sánh mức độ hoặc đặc điểm giữa các đối tượng; cấu trúc là short adjective + -er + than; more + long adjective + than."
+          "en": "Less + adjective + than expresses a lower degree; fewer is used with countable nouns.",
+          "vi": "Less + tính từ + than diễn tả mức độ thấp hơn; fewer dùng với danh từ đếm được."
         }
       }
     ]
@@ -15392,152 +15392,6 @@
         "explanation": {
           "en": "Avoid repetition with ellipsis and substitute forms. Choose the form by checking meaning and “so/not; one/ones; do/does/did; omit repeated material when clear.,” not by relying on a keyword alone.",
           "vi": "Dùng Lược bỏ và thay thế để xây dựng hoặc biến đổi câu đúng theo chức năng của từng thành phần; hãy xét ý nghĩa câu và cấu trúc “so/not; one/ones; do/does/did; omit repeated material when clear.”, không chỉ dựa vào một từ nhận biết."
-        }
-      }
-    ]
-  },
-  {
-    "slug": "comparatives",
-    "decisionGuide": {
-      "en": "Use comparative forms to compare two people, places, things, or actions. Many short adjectives take -er and many longer adjectives use more; than introduces the second item.",
-      "vi": "Dùng dạng so sánh hơn để so sánh hai người, địa điểm, sự vật hoặc hành động. Nhiều tính từ ngắn thêm -er, tính từ dài thường dùng more; than giới thiệu đối tượng được so sánh."
-    },
-    "formulaNotes": {
-      "en": [
-        "short adjective + -er + than; more + long adjective + than",
-        "Change y to -ier after a consonant: easy → easier.",
-        "Double a final consonant in some short adjectives: big → bigger.",
-        "Irregular forms include good → better and far → farther/further."
-      ],
-      "vi": [
-        "Tính từ ngắn + -er + than; more + tính từ dài + than",
-        "Đổi y thành -ier sau phụ âm: easy → easier.",
-        "Gấp đôi phụ âm cuối ở một số tính từ ngắn: big → bigger.",
-        "Dạng bất quy tắc gồm good → better và far → farther/further."
-      ]
-    },
-    "usageDetails": [
-      {
-        "en": "Compare two items directly: This path is safer than the old road.",
-        "vi": "So sánh trực tiếp hai đối tượng: Con đường này an toàn hơn con đường cũ."
-      },
-      {
-        "en": "Use much, far, or a lot before a comparative to emphasize a difference.",
-        "vi": "Dùng much, far hoặc a lot trước dạng so sánh hơn để nhấn mạnh khác biệt."
-      },
-      {
-        "en": "Than can be followed by a noun, pronoun, or clause: My bag is heavier than yours.",
-        "vi": "Sau than có thể là danh từ, đại từ hoặc mệnh đề: Túi tôi nặng hơn túi của bạn."
-      }
-    ],
-    "commonMistakes": [
-      {
-        "en": "Do not combine more with an adjective that already has -er: say faster, not more faster.",
-        "vi": "Không kết hợp more với tính từ đã có -er: nói faster, không nói more faster."
-      },
-      {
-        "en": "Use than, not then, to introduce the second item.",
-        "vi": "Dùng than, không dùng then, để giới thiệu đối tượng thứ hai."
-      }
-    ],
-    "examples": [
-      {
-        "sentence": "A train is faster than a bus.",
-        "translation": "Tàu hỏa nhanh hơn xe buýt.",
-        "focus": "faster than",
-        "explanation": {
-          "en": "Fast is a short adjective, so its comparative form is faster; than introduces the bus.",
-          "vi": "Fast là tính từ ngắn nên dạng so sánh hơn là faster; than giới thiệu xe buýt."
-        }
-      },
-      {
-        "sentence": "This route is shorter than the coastal road.",
-        "translation": "Tuyến đường này ngắn hơn đường ven biển.",
-        "focus": "shorter than",
-        "explanation": {
-          "en": "Short takes -er, and the sentence compares two routes.",
-          "vi": "Short thêm -er và câu này so sánh hai tuyến đường."
-        }
-      },
-      {
-        "sentence": "The new reading room is quieter than the old one.",
-        "translation": "Phòng đọc mới yên tĩnh hơn phòng cũ.",
-        "focus": "quieter than",
-        "explanation": {
-          "en": "Quiet forms its comparative with -er; the comparison is between two rooms.",
-          "vi": "Quiet tạo dạng so sánh hơn với -er; câu so sánh hai phòng."
-        }
-      }
-    ],
-    "exercises": [
-      {
-        "prompt": "Complete the comparison: This path is _____ than the main road.",
-        "options": [
-          "safer",
-          "more safer",
-          "safest",
-          "as safe"
-        ],
-        "answer": "safer",
-        "explanation": {
-          "en": "Safer is the comparative of safe; than introduces the second route.",
-          "vi": "Safer là dạng so sánh hơn của safe; than giới thiệu tuyến đường còn lại."
-        }
-      },
-      {
-        "prompt": "Which sentence correctly compares two services?",
-        "options": [
-          "The express service is quicker than the local service.",
-          "The express service is more quicker than the local service.",
-          "The express service is quickest than the local service.",
-          "The express service is as quicker as the local service."
-        ],
-        "answer": "The express service is quicker than the local service.",
-        "explanation": {
-          "en": "Quicker is the correct -er form for a short adjective, and than marks comparison.",
-          "vi": "Quicker là dạng -er đúng của tính từ ngắn; than đánh dấu phép so sánh."
-        }
-      },
-      {
-        "prompt": "Choose the irregular comparative of good.",
-        "options": [
-          "better",
-          "gooder",
-          "more good",
-          "best than"
-        ],
-        "answer": "better",
-        "explanation": {
-          "en": "Good has the irregular comparative better; best is the superlative.",
-          "vi": "Good có dạng so sánh hơn bất quy tắc là better; best là dạng so sánh nhất."
-        }
-      },
-      {
-        "prompt": "Which phrase correctly emphasizes a difference?",
-        "options": [
-          "much more convenient than",
-          "more convenient as",
-          "much convenient than",
-          "most convenient than"
-        ],
-        "answer": "much more convenient than",
-        "explanation": {
-          "en": "Much can modify a comparative; the second item follows than.",
-          "vi": "Much có thể bổ nghĩa cho dạng so sánh hơn; đối tượng thứ hai đứng sau than."
-        }
-      },
-      {
-        "prompt": "Choose the correct comparison for two hiking trails.",
-        "options": [
-          "The northern trail is less steep than the eastern trail.",
-          "The northern trail is fewer steep than the eastern trail.",
-          "The northern trail is less steeper than the eastern trail.",
-          "The northern trail is least steep than the eastern trail."
-        ],
-        "answer": "The northern trail is less steep than the eastern trail.",
-        "explanation": {
-          "en": "Less + adjective + than expresses a lower degree; fewer is used with countable nouns.",
-          "vi": "Less + tính từ + than diễn tả mức độ thấp hơn; fewer dùng với danh từ đếm được."
         }
       }
     ]

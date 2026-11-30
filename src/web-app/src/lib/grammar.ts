@@ -22,13 +22,13 @@ export interface GrammarTheory {
   usageDetails?: GrammarContentText[]; lessonChecklist?: string[];
 }
 export interface GrammarOption { key: string; text: string }
-export interface GrammarExercise { id: string; prompt: string; options: GrammarOption[]; explanation: GrammarContentText }
+export interface GrammarExercise { id: string; prompt: string; options: GrammarOption[] }
 export interface GrammarLesson {
   id: string; topicId: string; topicName: string; topicNameVi: string; title: string; titleVi: string;
   slug: string; description: string; cefrLevel: string; estimatedMinutes: number;
   theory: GrammarTheory; examples: GrammarExample[]; exercises: GrammarExercise[];
 }
-export interface GrammarAnswer { questionId: string; isCorrect: boolean; correctAnswer: string; explanation: GrammarContentText }
+export interface GrammarAnswer { questionId: string; isCorrect: boolean; correctKey: string; correctAnswer: string; explanation: GrammarContentText }
 
 export const grammarApi = {
   topics: (level?: string) => fetchApi<GrammarTopic[]>(`/grammar/topics${level ? `?level=${encodeURIComponent(level)}` : ""}`, { cache: "no-store" }),
