@@ -59,9 +59,9 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           titleVi: "Thanh điều hướng 6 khu vực học tập",
           titleEn: "6 Core Learning Destinations",
           descVi:
-            "Chuyển nhanh giữa Trang tổng quan, Học từ (Kho từ & Flashcard), Luyện tập (Quiz), Đấu trường (Game Center & 1vs1), Gia sư LingLing AI và Giải đấu.",
+            "Chuyển nhanh giữa Trang tổng quan, Học từ (Kho từ & Flashcard), Grammar, Đấu trường (Game Center & 1vs1), Gia sư LingLing AI và Giải đấu.",
           descEn:
-            "Jump quickly between Overview, Vocabulary (Library & Flashcards), Practice (Quiz), Arena (Game Center & 1v1), LingLing AI Tutor, and Leaderboard.",
+            "Jump quickly between Overview, Vocabulary (Library & Flashcards), Grammar, Arena (Game Center & 1v1), LingLing AI Tutor, and Leaderboard.",
           tipVi: "Nút dấu hỏi (?) góc phải thanh điều hướng luôn sẵn sàng mở lại hướng dẫn cho trang bạn đang xem.",
           tipEn: "The (?) button on the top bar reopens the interactive walkthrough for your current page anytime.",
           placement: "bottom",
@@ -611,9 +611,9 @@ export function getTourStepsForPage(pageKey: TourPageKey): SpotlightStep[] {
           titleVi: "Khám phá các khu vực của LinguaMezon",
           titleEn: "Explore LinguaMezon Sections",
           descVi:
-            "Sử dụng thanh điều hướng trên cùng để chuyển sang Tổng quan, Học từ (Thư viện & Flashcard), Luyện tập (Quiz), Đấu trường (Game Center & 1vs1), LingLing AI hoặc Giải đấu.",
+            "Sử dụng thanh điều hướng trên cùng để chuyển sang Tổng quan, Học từ (Thư viện & Flashcard), Grammar, Đấu trường (Game Center & 1vs1), LingLing AI hoặc Giải đấu.",
           descEn:
-            "Use the top navigation bar to move between Overview, Vocabulary (Library & Flashcards), Practice (Quiz), Arena (Games & 1v1), LingLing AI, and Leaderboard.",
+            "Use the top navigation bar to move between Overview, Vocabulary (Library & Flashcards), Grammar, Arena (Games & 1v1), LingLing AI, and Leaderboard.",
           placement: "bottom",
           padding: 8,
           radius: 14,

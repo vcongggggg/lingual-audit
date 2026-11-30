@@ -15,6 +15,9 @@ public class MezonBotDbContext(DbContextOptions<MezonBotDbContext> options)
     public DbSet<ClanModeratorGrant> ClanModeratorGrants => Set<ClanModeratorGrant>();
     public DbSet<ScheduledQuizRun> ScheduledQuizRuns => Set<ScheduledQuizRun>();
     public DbSet<ScheduledQuizParticipation> ScheduledQuizParticipations => Set<ScheduledQuizParticipation>();
+    public DbSet<GrammarTopic> GrammarTopics => Set<GrammarTopic>();
+    public DbSet<GrammarLesson> GrammarLessons => Set<GrammarLesson>();
+    public DbSet<GrammarLessonProgress> GrammarLessonProgress => Set<GrammarLessonProgress>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

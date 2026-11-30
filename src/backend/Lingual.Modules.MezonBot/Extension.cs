@@ -19,6 +19,7 @@ public static class Extension
 
         // Core Quiz Services
         services.AddScoped<IQuizService, QuizService>();
+        services.AddScoped<GrammarPracticeService>();
 
         return builder;
     }

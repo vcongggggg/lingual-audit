@@ -54,6 +54,10 @@ services:
       dockerfile: Dockerfile.dev
     container_name: lingual-backend-dev
     restart: unless-stopped
+    env_file:
+      - path: ./lingual-deploy.env
+        format: raw
+        required: false
     ports:
       - "5000:5000"
     environment:
