@@ -11,6 +11,10 @@
     "prompt": "Tôi uống cà phê nóng mỗi buổi sáng",
     "tokens": ["drink", "hot", "every", "I", "morning", "coffee"],
     "answer": "I drink hot coffee every morning",
+    "acceptedAnswers": [
+      "I drink hot coffee every morning",
+      "Every morning I drink hot coffee"
+    ],
     "level": "A1"
   },
   {
@@ -39,6 +43,10 @@
     "prompt": "Tập thể dục đều đặn giữ cho tinh thần và cơ thể bạn khỏe mạnh",
     "tokens": ["keeps", "Regular", "healthy", "exercise", "mind", "and", "body", "your"],
     "answer": "Regular exercise keeps your mind and body healthy",
+    "acceptedAnswers": [
+      "Regular exercise keeps your mind and body healthy",
+      "Regular exercise keeps your body and mind healthy"
+    ],
     "level": "A2"
   },
   {
@@ -67,6 +75,10 @@
     "prompt": "Vui lòng tắt đèn trước khi rời khỏi văn phòng",
     "tokens": ["leaving", "lights", "Please", "turn", "the", "off", "before", "the", "office"],
     "answer": "Please turn off the lights before leaving the office",
+    "acceptedAnswers": [
+      "Please turn off the lights before leaving the office",
+      "Please turn the lights off before leaving the office"
+    ],
     "level": "A2"
   },
   {
@@ -74,6 +86,10 @@
     "prompt": "Kỹ sư phần mềm đã tối ưu hóa hiệu năng cơ sở dữ liệu đáng kể",
     "tokens": ["performance", "database", "software", "The", "engineer", "optimized", "significantly"],
     "answer": "The software engineer optimized database performance significantly",
+    "acceptedAnswers": [
+      "The software engineer optimized database performance significantly",
+      "The software engineer significantly optimized database performance"
+    ],
     "level": "B2"
   },
   {
@@ -81,6 +97,10 @@
     "prompt": "Ăn rau củ tươi cung cấp các vitamin và khoáng chất thiết yếu",
     "tokens": ["essential", "Eating", "provides", "fresh", "vegetables", "and", "minerals", "vitamins"],
     "answer": "Eating fresh vegetables provides essential vitamins and minerals",
+    "acceptedAnswers": [
+      "Eating fresh vegetables provides essential vitamins and minerals",
+      "Eating fresh vegetables provides essential minerals and vitamins"
+    ],
     "level": "A2"
   },
   {
@@ -88,6 +108,10 @@
     "prompt": "Họ đã ký một hiệp định thương mại quốc tế vào chiều hôm qua",
     "tokens": ["trade", "signed", "They", "afternoon", "agreement", "an", "international", "yesterday"],
     "answer": "They signed an international trade agreement yesterday afternoon",
+    "acceptedAnswers": [
+      "They signed an international trade agreement yesterday afternoon",
+      "Yesterday afternoon they signed an international trade agreement"
+    ],
     "level": "B1"
   },
   {
@@ -100,8 +124,8 @@
   {
     "id": "bsc-15",
     "prompt": "Chuyến bay quốc tế bị hoãn do cơn giông lớn",
-    "tokens": ["due", "international", "flight", "The", "delayed", "was", "to", "thunderstorm", "heavy"],
-    "answer": "The international flight was delayed due to heavy thunderstorm",
+    "tokens": ["due", "international", "flight", "The", "delayed", "was", "to", "thunderstorm", "heavy", "a"],
+    "answer": "The international flight was delayed due to a heavy thunderstorm",
     "level": "B1"
   },
   {
@@ -116,6 +140,10 @@
     "prompt": "Ôn tập từ vựng đều đặn giúp cải thiện khả năng ghi nhớ ngôn ngữ rõ rệt",
     "tokens": ["review", "Consistent", "retention", "improves", "vocabulary", "language", "dramatically"],
     "answer": "Consistent vocabulary review improves language retention dramatically",
+    "acceptedAnswers": [
+      "Consistent vocabulary review improves language retention dramatically",
+      "Consistent vocabulary review dramatically improves language retention"
+    ],
     "level": "B2"
   },
   {

@@ -185,6 +185,16 @@ public static class GameDataSeeder
                                     }
                                 }
 
+                                var acceptedAnswers = new List<string>();
+                                if (elem.TryGetProperty("acceptedAnswers", out var accProp) && accProp.ValueKind == JsonValueKind.Array)
+                                {
+                                    foreach (var acc in accProp.EnumerateArray())
+                                    {
+                                        var accStr = acc.GetString();
+                                        if (!string.IsNullOrWhiteSpace(accStr)) acceptedAnswers.Add(accStr);
+                                    }
+                                }
+
                                 questionsToAdd.Add(new GameQuestion
                                 {
                                     Id = id,
@@ -194,7 +204,7 @@ public static class GameDataSeeder
                                     ChoicesJson = JsonSerializer.Serialize(tokens),
                                     Level = level,
                                     Source = "universalVocabulary",
-                                    SourceRef = prompt,
+                                    SourceRef = acceptedAnswers.Count > 0 ? JsonSerializer.Serialize(acceptedAnswers) : prompt,
                                     CreatedAt = DateTime.UtcNow,
                                     UpdatedAt = DateTime.UtcNow
                                 });
@@ -285,7 +295,7 @@ public static class GameDataSeeder
             }
         }
 
-        // 3. Ensure existing sentence_scramble rows use Vietnamese hints rather than leaking the English answer
+        // 3. Ensure existing sentence_scramble rows stay synced with sentence-scrambles.json (Vietnamese hints, tokens, answer, acceptedAnswers)
         if (hasScramble && seedDir != null)
         {
             var scrambleUpgradePath = Path.Combine(seedDir, "sentence-scrambles.json");
@@ -295,13 +305,37 @@ public static class GameDataSeeder
                 {
                     var json = await File.ReadAllTextAsync(scrambleUpgradePath, cancellationToken);
                     using var doc = JsonDocument.Parse(json);
-                    var promptById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    var seedById = new Dictionary<string, (string Prompt, string Answer, string ChoicesJson, string SourceRef)>(StringComparer.OrdinalIgnoreCase);
                     foreach (var elem in doc.RootElement.EnumerateArray())
                     {
                         var id = elem.GetProperty("id").GetString();
                         var prompt = elem.GetProperty("prompt").GetString();
-                        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(prompt))
-                            promptById[id] = prompt;
+                        var answer = elem.GetProperty("answer").GetString();
+                        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(prompt) || string.IsNullOrWhiteSpace(answer))
+                            continue;
+
+                        var tokens = new List<string>();
+                        if (elem.TryGetProperty("tokens", out var tProp))
+                        {
+                            foreach (var t in tProp.EnumerateArray())
+                            {
+                                var tStr = t.GetString();
+                                if (!string.IsNullOrWhiteSpace(tStr)) tokens.Add(tStr);
+                            }
+                        }
+
+                        var acceptedAnswers = new List<string>();
+                        if (elem.TryGetProperty("acceptedAnswers", out var accProp) && accProp.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var acc in accProp.EnumerateArray())
+                            {
+                                var accStr = acc.GetString();
+                                if (!string.IsNullOrWhiteSpace(accStr)) acceptedAnswers.Add(accStr);
+                            }
+                        }
+
+                        var sourceRef = acceptedAnswers.Count > 0 ? JsonSerializer.Serialize(acceptedAnswers) : prompt;
+                        seedById[id] = (prompt, answer, JsonSerializer.Serialize(tokens), sourceRef);
                     }
 
                     var existingScrambles = await db.GameQuestions
@@ -312,10 +346,18 @@ public static class GameDataSeeder
                     bool updated = false;
                     foreach (var row in existingScrambles)
                     {
-                        if (promptById.TryGetValue(row.Id, out var viPrompt) &&
-                            !string.Equals(row.Prompt, viPrompt, StringComparison.Ordinal))
+                        if (!seedById.TryGetValue(row.Id, out var seedItem))
+                            continue;
+
+                        if (!string.Equals(row.Prompt, seedItem.Prompt, StringComparison.Ordinal) ||
+                            !string.Equals(row.Answer, seedItem.Answer, StringComparison.Ordinal) ||
+                            !string.Equals(row.ChoicesJson, seedItem.ChoicesJson, StringComparison.Ordinal) ||
+                            !string.Equals(row.SourceRef, seedItem.SourceRef, StringComparison.Ordinal))
                         {
-                            row.Prompt = viPrompt;
+                            row.Prompt = seedItem.Prompt;
+                            row.Answer = seedItem.Answer;
+                            row.ChoicesJson = seedItem.ChoicesJson;
+                            row.SourceRef = seedItem.SourceRef;
                             row.UpdatedAt = DateTime.UtcNow;
                             updated = true;
                         }
@@ -324,12 +366,12 @@ public static class GameDataSeeder
                     if (updated)
                     {
                         await db.SaveChangesAsync(cancellationToken);
-                        logger?.LogInformation("Updated {Count} sentence_scramble prompts to Vietnamese hints.", existingScrambles.Count);
+                        logger?.LogInformation("Synchronized {Count} sentence_scramble items from sentence-scrambles.json.", existingScrambles.Count);
                     }
                 }
                 catch (Exception ex)
                 {
-                    logger?.LogWarning(ex, "Failed to upgrade sentence_scramble prompts.");
+                    logger?.LogWarning(ex, "Failed to synchronize sentence_scramble items.");
                 }
             }
         }

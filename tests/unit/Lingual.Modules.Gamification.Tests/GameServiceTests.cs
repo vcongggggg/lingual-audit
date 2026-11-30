@@ -622,4 +622,121 @@ public class GameServiceTests
         failResult.AiCreditsEarned.Should().Be(0);
         quotaMock.Verify(q => q.GrantBonusCreditsAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task GetGameDataAsync_SentenceScramble_ExposesAndStoresAcceptedAnswersFromSourceRef()
+    {
+        var db = CreateInMemoryDb();
+        db.GameQuestions.Add(new GameQuestion
+        {
+            Id = "bsc-10",
+            GameType = "sentence_scramble",
+            Prompt = "Vui lòng tắt đèn trước khi rời khỏi văn phòng",
+            Answer = "Please turn off the lights before leaving the office",
+            ChoicesJson = "[\"leaving\",\"lights\",\"Please\",\"turn\",\"the\",\"off\",\"before\",\"the\",\"office\"]",
+            SourceRef = "[\"Please turn off the lights before leaving the office\",\"Please turn the lights off before leaving the office\"]",
+            Level = "A2"
+        });
+        await db.SaveChangesAsync();
+
+        var service = new GameService(db, new Mock<IGamificationService>().Object, new Mock<ILogger<GameService>>().Object);
+        var userId = Guid.NewGuid();
+
+        var result = await service.GetGameDataAsync("sentence_scramble", null, userId, CancellationToken.None);
+
+        var attempt = await db.ActiveGameAttempts.FirstOrDefaultAsync(a => a.AttemptId == result.AttemptId);
+        attempt.Should().NotBeNull();
+        attempt!.QuestionsPayloadJson.Should().Contain("Please turn the lights off before leaving the office");
+
+        var serializedResponse = System.Text.Json.JsonSerializer.Serialize(result.Data);
+        serializedResponse.Should().Contain("acceptedAnswers");
+        serializedResponse.Should().Contain("Please turn the lights off before leaving the office");
+    }
+
+    [Fact]
+    public async Task SubmitGameAsync_SentenceScramble_AcceptsValidAlternativeOrdersAndLegacyAttempts()
+    {
+        var db = CreateInMemoryDb();
+        var userId = Guid.NewGuid();
+
+        db.ActiveGameAttempts.AddRange(
+            new ActiveGameAttempt
+            {
+                AttemptId = "scramble-alt-001",
+                UserId = userId,
+                GameType = "sentence_scramble",
+                StartedAt = DateTime.UtcNow.AddSeconds(-15),
+                QuestionsPayloadJson = "[" +
+                    "{\"id\":\"bsc-10\",\"answer\":\"Please turn off the lights before leaving the office\",\"acceptedAnswers\":[\"Please turn off the lights before leaving the office\",\"Please turn the lights off before leaving the office\"]}," +
+                    "{\"id\":\"bsc-11\",\"answer\":\"The software engineer optimized database performance significantly\",\"acceptedAnswers\":[\"The software engineer optimized database performance significantly\",\"The software engineer significantly optimized database performance\"]}" +
+                "]"
+            },
+            new ActiveGameAttempt
+            {
+                AttemptId = "scramble-wrong-001",
+                UserId = userId,
+                GameType = "sentence_scramble",
+                StartedAt = DateTime.UtcNow.AddSeconds(-15),
+                QuestionsPayloadJson = "[" +
+                    "{\"id\":\"bsc-10\",\"answer\":\"Please turn off the lights before leaving the office\",\"acceptedAnswers\":[\"Please turn off the lights before leaving the office\",\"Please turn the lights off before leaving the office\"]}" +
+                "]"
+            },
+            new ActiveGameAttempt
+            {
+                AttemptId = "scramble-legacy-001",
+                UserId = userId,
+                GameType = "sentence_scramble",
+                StartedAt = DateTime.UtcNow.AddSeconds(-15),
+                QuestionsPayloadJson = "[{\"id\":\"bsc-1\",\"answer\":\"Nice to meet you in Vietnam\"}]"
+            });
+        await db.SaveChangesAsync();
+
+        var service = new GameService(db, new Mock<IGamificationService>().Object, new Mock<ILogger<GameService>>().Object);
+
+        var altResult = await service.SubmitGameAsync(new GameSubmitRequestDto
+        {
+            AttemptId = "scramble-alt-001",
+            GameType = "sentence_scramble",
+            TimeRemainingSeconds = 40,
+            Answers = new List<GameAnswerSubmissionDto>
+            {
+                new() { QuestionId = "bsc-10", Answer = "please turn the lights off before leaving the office" },
+                new() { QuestionId = "bsc-11", Answer = "The software engineer   significantly optimized database performance" }
+            }
+        }, userId, "Tester", CancellationToken.None);
+
+        altResult.CorrectCount.Should().Be(2);
+        altResult.TotalQuestions.Should().Be(2);
+        altResult.Accuracy.Should().Be(1.0);
+
+        var wrongResult = await service.SubmitGameAsync(new GameSubmitRequestDto
+        {
+            AttemptId = "scramble-wrong-001",
+            GameType = "sentence_scramble",
+            TimeRemainingSeconds = 40,
+            Answers = new List<GameAnswerSubmissionDto>
+            {
+                new() { QuestionId = "bsc-10", Answer = "Please off turn lights the before office the leaving" }
+            }
+        }, userId, "Tester", CancellationToken.None);
+
+        wrongResult.CorrectCount.Should().Be(0);
+        wrongResult.TotalQuestions.Should().Be(1);
+        wrongResult.Accuracy.Should().Be(0.0);
+
+        var legacyResult = await service.SubmitGameAsync(new GameSubmitRequestDto
+        {
+            AttemptId = "scramble-legacy-001",
+            GameType = "sentence_scramble",
+            TimeRemainingSeconds = 45,
+            Answers = new List<GameAnswerSubmissionDto>
+            {
+                new() { QuestionId = "bsc-1", Answer = "nice to meet you in vietnam" }
+            }
+        }, userId, "Tester", CancellationToken.None);
+
+        legacyResult.CorrectCount.Should().Be(1);
+        legacyResult.TotalQuestions.Should().Be(1);
+        legacyResult.Accuracy.Should().Be(1.0);
+    }
 }
