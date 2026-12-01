@@ -146,16 +146,20 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
         while (!stoppingToken.IsCancellationRequested)
         {
             var sessionClosedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var initialLoginCompleted = false;
 
             Task OnConnectedAsync()
             {
                 _logger.LogInformation("✅ [MezonBot] Kết nối Gateway Mezon thành công/đã phục hồi!");
                 retryCount = 0;
-                _ = Task.Run(async () =>
+                if (Volatile.Read(ref initialLoginCompleted))
                 {
-                    await Task.Delay(1500);
-                    await EnsureDmChannelsJoinedAsync();
-                });
+                    _ = Task.Run(async () =>
+                    {
+                        await Task.Delay(1500);
+                        await EnsureDmChannelsJoinedAsync();
+                    });
+                }
                 return Task.CompletedTask;
             }
 
@@ -190,14 +194,11 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 _client.UserChannelAdded += OnUserChannelAddedAsync;
 
                 await _client.LoginAsync();
+                Volatile.Write(ref initialLoginCompleted, true);
                 _logger.LogInformation("✅ [MezonBot] Đã đăng nhập thành công vào Gateway Mezon!");
 
-                // Kích hoạt lắng nghe Realtime chat cho toàn bộ kênh DM hiện có của Bot
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(1500);
-                    await EnsureDmChannelsJoinedAsync();
-                });
+                // Quét và join lại toàn bộ kênh DM/Private sau khi LoginAsync và SeedClanCacheAsync đã hoàn tất
+                await EnsureDmChannelsJoinedAsync();
 
                 retryCount = 0;
 
@@ -328,22 +329,54 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
                 foreach (var clanId in clanIds)
                 {
                     scannedClanCount++;
-                    try
-                    {
-                        var clan = await _client.GetClanAsync(clanId);
-                        var channelsResp = clan != null
-                            ? await clan.LoadChannelsAsync()
-                            : await _client.ListChannelDescsAsync(new ListChannelDescsParams(limit: 100, clanId: clanId));
+                    var clanSeenChannelIds = new HashSet<long>();
+                    var clanPrivateMatched = 0;
 
-                        foreach (var ch in channelsResp.Channeldesc)
+                    async Task ProcessClanChannelsAsync(ChannelDescListResponse resp)
+                    {
+                        foreach (var ch in resp.Channeldesc)
                         {
-                            await TryJoinChannelAsync(ch.ClanId, ch.ChannelId, ch.Type, ch.ChannelPrivate, ch.ChannelLabel ?? string.Empty);
+                            var effectiveClanId = ch.ClanId > 0 ? ch.ClanId : clanId;
+                            if (ch.ChannelId > 0 && clanSeenChannelIds.Add(ch.ChannelId))
+                            {
+                                if (ShouldAutoJoinChannel(effectiveClanId, ch.ChannelPrivate, ch.Type))
+                                {
+                                    clanPrivateMatched++;
+                                }
+                            }
+                            await TryJoinChannelAsync(effectiveClanId, ch.ChannelId, ch.Type, ch.ChannelPrivate, ch.ChannelLabel ?? string.Empty);
                         }
                     }
-                    catch (Exception exClan)
+
+                    // Tránh gọi clan.LoadChannelsAsync() không tham số (server Mezon trả InvalidArgument khi limit=null & channelType=null)
+                    try
                     {
-                        _logger.LogWarning(exClan, "⚠️ [MezonBot] Lỗi khi tải danh sách kênh của Clan {ClanId}", clanId);
+                        var allResp = await _client.ListChannelDescsAsync(new ListChannelDescsParams(limit: 500, clanId: clanId));
+                        await ProcessClanChannelsAsync(allResp);
                     }
+                    catch (Exception exList)
+                    {
+                        _logger.LogWarning(exList, "⚠️ [MezonBot] ListChannelDescsAsync(limit: 500) thất bại cho Clan {ClanId}", clanId);
+                    }
+
+                    var clan = await _client.GetClanAsync(clanId);
+                    if (clan != null)
+                    {
+                        foreach (var channelType in new[] { 1, 7 })
+                        {
+                            try
+                            {
+                                var typedResp = await clan.LoadChannelsAsync(channelType: channelType);
+                                await ProcessClanChannelsAsync(typedResp);
+                            }
+                            catch (Exception exTyped)
+                            {
+                                _logger.LogWarning(exTyped, "⚠️ [MezonBot] LoadChannelsAsync(channelType: {ChannelType}) thất bại cho Clan {ClanId}", channelType, clanId);
+                            }
+                        }
+                    }
+
+                    _logger.LogInformation("📋 [MezonBot] Clan {ClanId}: quét {Seen} kênh ({Matched} kênh Private/Thread).", clanId, clanSeenChannelIds.Count, clanPrivateMatched);
                 }
             }
             catch (Exception exClans)
