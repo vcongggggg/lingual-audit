@@ -35,9 +35,15 @@ public class AiQuotaService : IAiQuotaService
         }
     });
 
-    // Per-user & per-IP locks for InMemory EF Core / IMemoryCache atomic sections
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> InMemoryUserLocks = new();
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> GuestIpLocks = new(StringComparer.OrdinalIgnoreCase);
+    // Fixed-size striped locks so memory remains strictly bounded even under high IP/user churn
+    private static readonly SemaphoreSlim[] InMemoryUserLockStripes = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private static readonly SemaphoreSlim[] GuestIpLockStripes = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
+    private static SemaphoreSlim GetUserLock(Guid userId)
+        => InMemoryUserLockStripes[(userId.GetHashCode() & 0x7fffffff) % InMemoryUserLockStripes.Length];
+
+    private static SemaphoreSlim GetGuestIpLock(string ip)
+        => GuestIpLockStripes[(StringComparer.OrdinalIgnoreCase.GetHashCode(ip) & 0x7fffffff) % GuestIpLockStripes.Length];
 
     private readonly AITutorDbContext _dbContext;
     private readonly bool _isRelational;
@@ -101,7 +107,7 @@ public class AiQuotaService : IAiQuotaService
             return await ReadWalletStatusRelationalAsync(conn, null, userId, today, nextResetUtc, cancellationToken);
         }
 
-        var userLock = InMemoryUserLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        var userLock = GetUserLock(userId);
         await userLock.WaitAsync(cancellationToken);
         try
         {
@@ -227,7 +233,7 @@ public class AiQuotaService : IAiQuotaService
             return await ReadWalletStatusRelationalAsync(conn, null, userId, today, nextResetUtc, cancellationToken);
         }
 
-        var userLock = InMemoryUserLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        var userLock = GetUserLock(userId);
         await userLock.WaitAsync(cancellationToken);
         try
         {
@@ -338,7 +344,7 @@ public class AiQuotaService : IAiQuotaService
         var nextResetUtc = GetNextVietnamMidnightUtc(nowUtc);
         var normIp = NormalizeIp(clientIp);
         var cacheKey = BuildGuestCacheKey(normIp, today);
-        var ipLock = GuestIpLocks.GetOrAdd(normIp, _ => new SemaphoreSlim(1, 1));
+        var ipLock = GetGuestIpLock(normIp);
 
         await ipLock.WaitAsync(cancellationToken);
         try
@@ -395,7 +401,7 @@ public class AiQuotaService : IAiQuotaService
         var nextResetUtc = GetNextVietnamMidnightUtc(nowUtc);
         var normIp = NormalizeIp(clientIp);
         var cacheKey = BuildGuestCacheKey(normIp, today);
-        var ipLock = GuestIpLocks.GetOrAdd(normIp, _ => new SemaphoreSlim(1, 1));
+        var ipLock = GetGuestIpLock(normIp);
 
         await ipLock.WaitAsync(cancellationToken);
         try
@@ -771,7 +777,7 @@ public class AiQuotaService : IAiQuotaService
         DateTime nextResetUtc,
         CancellationToken cancellationToken)
     {
-        var userLock = InMemoryUserLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        var userLock = GetUserLock(userId);
         await userLock.WaitAsync(cancellationToken);
         try
         {
@@ -861,7 +867,7 @@ public class AiQuotaService : IAiQuotaService
         DateTime nextResetUtc,
         CancellationToken cancellationToken)
     {
-        var userLock = InMemoryUserLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        var userLock = GetUserLock(userId);
         await userLock.WaitAsync(cancellationToken);
         try
         {

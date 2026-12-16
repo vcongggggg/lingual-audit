@@ -461,7 +461,7 @@ public class ContentControllerTests
         okResult.Should().NotBeNull();
         var json = System.Text.Json.JsonSerializer.Serialize(okResult!.Value);
         json.Should().Contain("\"isCorrect\":false");
-        json.Should().Contain("\"correctAnswer\":\"\"");
+        json.Should().Contain("\"correctAnswer\":null");
     }
 
     [Fact]
@@ -550,6 +550,97 @@ public class ContentControllerTests
         var wrongRes = await controller.CheckSingleAnswer(new CheckAnswerRequest(qId.ToString(), "A"));
         var wrongJson = System.Text.Json.JsonSerializer.Serialize(wrongRes.Should().BeOfType<OkObjectResult>().Subject.Value);
         wrongJson.Should().Contain("\"isCorrect\":false");
-        wrongJson.Should().Contain("\"correctAnswer\":\"D\"");
+        wrongJson.Should().Contain("\"correctAnswer\":null");
+    }
+
+    [Fact]
+    public async Task CheckSingleAnswer_EmptyAnswer_ReturnsBadRequest()
+    {
+        var (botDb, learnDb, gameDb) = CreateInMemoryDbs();
+        var controller = CreateController(botDb, learnDb, gameDb, new Mock<IUserStreakService>());
+
+        var res = await controller.CheckSingleAnswer(new CheckAnswerRequest("fb-01", ""));
+        res.Should().BeOfType<BadRequestObjectResult>();
+    }
+
+    [Fact]
+    public async Task SaveReview_IgnoresClientSm2AndBlocksSameDayReplayXp()
+    {
+        var (botDb, learnDb, gameDb) = CreateInMemoryDbs();
+        var xpMock = new Mock<IXpService>();
+        var seenKeys = new HashSet<string>();
+        xpMock.Setup(x => x.AwardXpAsync(It.IsAny<AwardXpRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((AwardXpRequest req, CancellationToken _) =>
+            {
+                var isDup = !string.IsNullOrEmpty(req.IdempotencyKey) && !seenKeys.Add(req.IdempotencyKey);
+                return new AwardXpResult(true, isDup ? 0 : req.XpDelta, req.XpDelta, 1, true, isDup);
+            });
+
+        var controller = new ContentController(
+            botDb, learnDb, gameDb,
+            new Mock<IUserStreakService>().Object,
+            xpMock.Object,
+            new Mock<ILeaderboardService>().Object,
+            new Mock<ILogger<ContentController>>().Object);
+
+        var authUserId = Guid.NewGuid();
+        AttachUser(controller, authUserId);
+        var vocabId = Guid.NewGuid();
+
+        // Client attempts to spoof repetitions=9999 and intervalDays=999
+        var req1 = new SrsReviewRequest(vocabId.ToString(), "easy", 5, 9999, 999m, 5.0m, DateTime.UtcNow.AddDays(999), 1200, "client-key-1");
+        var res1 = await controller.SaveReview(req1);
+        var json1 = System.Text.Json.JsonSerializer.Serialize(res1.Should().BeOfType<OkObjectResult>().Subject.Value);
+        json1.Should().Contain("\"repetitions\":1");
+        json1.Should().Contain("\"xpAwarded\":15");
+
+        // Replay same word on same day with a different client idempotency key -> server key deduplicates (0 XP)
+        var req2 = req1 with { IdempotencyKey = "client-key-2" };
+        var res2 = await controller.SaveReview(req2);
+        var json2 = System.Text.Json.JsonSerializer.Serialize(res2.Should().BeOfType<OkObjectResult>().Subject.Value);
+        json2.Should().Contain("\"xpAwarded\":0");
+    }
+
+    [Fact]
+    public void ResolveClientIpFromHeaders_IgnoresClientSpoofedLeftmostHeader()
+    {
+        // Peer is Render private proxy (10.0.1.5), client injected fake 1.2.3.4 before true client IP 203.113.10.9
+        var resolved = Lingual.Modules.AITutor.Controllers.AITutorController.ResolveClientIpFromHeaders(
+            "10.0.1.5",
+            "1.2.3.4, 203.113.10.9, 100.64.0.12");
+
+        resolved.Should().Be("203.113.10.9");
+    }
+
+    [Fact]
+    public async Task ExceptionHandler_ProductionHidesExceptionDetailsAndReturns400OnBadHttpRequest()
+    {
+        var envMock = new Mock<Microsoft.Extensions.Hosting.IHostEnvironment>();
+        envMock.SetupGet(e => e.EnvironmentName).Returns(Microsoft.Extensions.Hosting.Environments.Production);
+
+        var handler = new Lingual.Infrastructure.Exception.ExceptionHandler(
+            new Mock<ILogger<Lingual.Infrastructure.Exception.ExceptionHandler>>().Object,
+            envMock.Object);
+
+        // 1. Generic unhandled exception in Production -> 500 without leaking exception type or message
+        var ctx500 = new DefaultHttpContext();
+        ctx500.Response.Body = new System.IO.MemoryStream();
+        await handler.TryHandleAsync(ctx500, new InvalidOperationException("SECRET_DB_DETAIL"), CancellationToken.None);
+        ctx500.Response.StatusCode.Should().Be(500);
+        ctx500.Response.Body.Position = 0;
+        var body500 = await new System.IO.StreamReader(ctx500.Response.Body).ReadToEndAsync();
+        body500.Should().NotContain("InvalidOperationException");
+        body500.Should().NotContain("SECRET_DB_DETAIL");
+        body500.Should().Contain("traceId");
+
+        // 2. BadHttpRequestException -> 400 Bad Request with neutral detail
+        var ctx400 = new DefaultHttpContext();
+        ctx400.Response.Body = new System.IO.MemoryStream();
+        await handler.TryHandleAsync(ctx400, new BadHttpRequestException("Failed to bind Guid"), CancellationToken.None);
+        ctx400.Response.StatusCode.Should().Be(400);
+        ctx400.Response.Body.Position = 0;
+        var body400 = await new System.IO.StreamReader(ctx400.Response.Body).ReadToEndAsync();
+        body400.Should().NotContain("BadHttpRequestException");
+        body400.Should().NotContain("Failed to bind Guid");
     }
 }

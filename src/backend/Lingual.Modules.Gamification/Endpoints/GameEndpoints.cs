@@ -119,6 +119,42 @@ public class GameEndpoints : IEndpointBase
         .Produces<WordleGuessResponseDto>(StatusCodes.Status200OK)
         .RequireAuthorization();
 
+        // 3b. POST /api/v1/games/check (Kiểm tra 1 câu phía server không lộ đáp án)
+        group.MapPost("/check", async (
+            [FromBody] GameCheckAnswerRequestDto request,
+            HttpContext httpContext,
+            [FromServices] IGameService gameService,
+            CancellationToken ct) =>
+        {
+            var userId = GetCurrentUserId(httpContext);
+            if (!userId.HasValue)
+            {
+                return Results.Unauthorized();
+            }
+
+            try
+            {
+                var result = await gameService.CheckGameAnswerAsync(request, userId.Value, ct);
+                return Results.Ok(result);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { success = false, message = ex.Message });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new { success = false, message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(new { success = false, message = ex.Message });
+            }
+        })
+        .WithName("CheckGameAnswer")
+        .WithSummary("Kiểm tra đáp án câu hỏi game phía server")
+        .Produces<GameCheckAnswerResponseDto>(StatusCodes.Status200OK)
+        .RequireAuthorization();
+
         // 4. GET /api/v1/games/leaderboard?type=&limit=20
         group.MapGet("/leaderboard", async (
             [FromQuery] string? type,

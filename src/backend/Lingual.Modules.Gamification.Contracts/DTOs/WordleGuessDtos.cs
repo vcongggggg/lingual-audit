@@ -11,3 +11,13 @@ public record WordleGuessResponseDto(
     bool IsWon,
     bool IsGameOver,
     string? Message = null);
+
+public record GameCheckAnswerRequestDto(
+    string AttemptId,
+    string QuestionId,
+    string Answer);
+
+public record GameCheckAnswerResponseDto(
+    bool IsCorrect,
+    string? StartHint = null,
+    string? EndHint = null);

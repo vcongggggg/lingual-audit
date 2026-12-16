@@ -1,7 +1,10 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Lingual.Modules.AITutor.Infrastructure.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+
+[assembly: InternalsVisibleTo("Lingual.Modules.MezonBot.Tests")]
 
 namespace Lingual.Modules.AITutor;
 

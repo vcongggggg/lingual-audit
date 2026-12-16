@@ -133,14 +133,10 @@ public class GameService : IGameService
                         tokens = q.Answer.Split(' ').OrderBy(_ => Guid.NewGuid()).ToList();
                     }
 
-                    var acceptedAnswers = ParseAcceptedAnswers(q.Answer, q.SourceRef);
-
                     return new
                     {
                         id = q.Id,
                         prompt = q.Prompt,
-                        answer = q.Answer,
-                        acceptedAnswers,
                         tokens,
                         level = q.Level
                     };
@@ -238,7 +234,6 @@ public class GameService : IGameService
                     {
                         id = q.Id,
                         prompt = q.Prompt,
-                        answer = q.Answer,
                         choices,
                         level = q.Level
                     };
@@ -340,7 +335,7 @@ public class GameService : IGameService
                 {
                     attemptId,
                     gameType,
-                    id = wordleQuestion.Id,
+                    id = attemptId,
                     prompt = wordleQuestion.Prompt,
                     category,
                     meaningVi = !string.IsNullOrWhiteSpace(meaningVi) ? meaningVi : wordleQuestion.SourceRef,
@@ -738,7 +733,14 @@ public class GameService : IGameService
         // Remove used attempt
         _dbContext.ActiveGameAttempts.Remove(attempt);
 
-        await _dbContext.SaveChangesAsync(ct);
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException("Phiên chơi đã được nộp điểm trước đó.");
+        }
 
         // Award XP via GamificationService
         if (xpEarned > 0)
@@ -927,6 +929,88 @@ public class GameService : IGameService
             IsWon: isWon,
             IsGameOver: isGameOver
         );
+    }
+
+    public async Task<GameCheckAnswerResponseDto> CheckGameAnswerAsync(
+        GameCheckAnswerRequestDto request,
+        Guid userId,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.AttemptId) || string.IsNullOrWhiteSpace(request.QuestionId))
+        {
+            throw new ArgumentException("Thiếu attemptId hoặc questionId.");
+        }
+
+        var attempt = await _dbContext.ActiveGameAttempts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.AttemptId == request.AttemptId.Trim(), ct);
+
+        if (attempt == null)
+        {
+            throw new InvalidOperationException("Phiên chơi không tồn tại hoặc đã kết thúc.");
+        }
+
+        if (attempt.UserId != userId)
+        {
+            throw new InvalidOperationException("Phiên chơi không thuộc về người dùng này.");
+        }
+
+        var gameType = attempt.GameType.ToLowerInvariant();
+        var qId = request.QuestionId.Trim();
+        var userAnswer = (request.Answer ?? string.Empty).Trim();
+
+        using var doc = JsonDocument.Parse(attempt.QuestionsPayloadJson);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException("Dữ liệu phiên chơi không hỗ trợ kiểm tra từng câu.");
+        }
+
+        foreach (var elem in doc.RootElement.EnumerateArray())
+        {
+            var id = elem.TryGetProperty("id", out var idProp) ? idProp.GetString() : null;
+            if (!string.Equals(id, qId, StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (gameType == "sentence_scramble")
+            {
+                var primary = elem.TryGetProperty("answer", out var ansProp) ? ansProp.GetString() ?? "" : "";
+                var accepted = new List<string>();
+                if (elem.TryGetProperty("acceptedAnswers", out var accProp) && accProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in accProp.EnumerateArray())
+                    {
+                        var val = item.GetString();
+                        if (!string.IsNullOrWhiteSpace(val)) accepted.Add(val);
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(primary) && !accepted.Any(a => NormalizeSentence(a) == NormalizeSentence(primary)))
+                {
+                    accepted.Insert(0, primary);
+                }
+
+                var normUser = NormalizeSentence(userAnswer);
+                var isCorrect = normUser.Length > 0 && accepted.Any(exp => NormalizeSentence(exp) == normUser);
+                if (isCorrect)
+                {
+                    return new GameCheckAnswerResponseDto(IsCorrect: true);
+                }
+
+                var words = primary.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                return new GameCheckAnswerResponseDto(
+                    IsCorrect: false,
+                    StartHint: words.Length > 0 ? words[0] : null,
+                    EndHint: words.Length > 0 ? words[^1] : null);
+            }
+
+            if (gameType == "fill_blitz")
+            {
+                var expected = elem.TryGetProperty("answer", out var ansProp) ? ansProp.GetString() ?? "" : "";
+                var isCorrect = !string.IsNullOrWhiteSpace(userAnswer) &&
+                                string.Equals(expected.Trim(), userAnswer, StringComparison.OrdinalIgnoreCase);
+                return new GameCheckAnswerResponseDto(IsCorrect: isCorrect);
+            }
+        }
+
+        throw new KeyNotFoundException("Không tìm thấy câu hỏi trong phiên chơi hiện tại.");
     }
 
     public async Task<GameLeaderboardResponseDto> GetLeaderboardAsync(

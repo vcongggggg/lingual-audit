@@ -339,6 +339,25 @@ export async function submitWordleGuess(
   });
 }
 
+export interface GameCheckAnswerResponse {
+  isCorrect: boolean;
+  startHint?: string | null;
+  endHint?: string | null;
+}
+
+export async function checkGameAnswer(
+  attemptId: string,
+  questionId: string,
+  answer: string,
+  explicitToken?: string
+): Promise<GameCheckAnswerResponse> {
+  return fetchApi<GameCheckAnswerResponse>("/games/check", {
+    method: "POST",
+    explicitToken,
+    body: JSON.stringify({ attemptId, questionId, answer }),
+  });
+}
+
 export const api = {
   getGamePools: async (params?: { cefrLevel?: string; topic?: string; limit?: number; random?: boolean }) => {
     return { items: [], total: 0 };
@@ -498,13 +517,12 @@ export const MOCK_USER_PROFILE_SUMMARY: UserProfileSummaryDto = {
  * Lấy thông tin tổng quan hồ sơ, chuỗi học tập, huy hiệu và thống kê gamification
  */
 export async function fetchUserProfileSummary(
-  userId?: string,
+  _userId?: string,
   options?: FetchApiOptions
 ): Promise<UserProfileSummaryDto> {
-  const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
   try {
     const data = await fetchApi<UserProfileSummaryDto>(
-      `/gamification/profile/summary${query}`,
+      "/gamification/profile/summary",
       options
     );
     if (data && typeof data === "object" && typeof data.level === "number") {

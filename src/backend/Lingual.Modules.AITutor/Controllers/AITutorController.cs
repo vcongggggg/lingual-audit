@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using Lingual.Modules.AITutor.Contracts;
 using Lingual.Modules.AITutor.Contracts.DTOs;
@@ -5,12 +6,14 @@ using Lingual.Modules.AITutor.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
 
 namespace Lingual.Modules.AITutor.Controllers;
 
 [ApiController]
 [Authorize]
+[EnableRateLimiting("PerUserRatelimit")]
 [Route("api/v1/ai")]
 public class AITutorController : ControllerBase
 {
@@ -380,32 +383,48 @@ public class AITutorController : ControllerBase
     {
         var remoteIp = HttpContext?.Connection?.RemoteIpAddress?.ToString();
         var forwarded = Request?.Headers["X-Forwarded-For"].FirstOrDefault();
+        return ResolveClientIpFromHeaders(remoteIp, forwarded);
+    }
 
-        // Only trust X-Forwarded-For when arriving from loopback or private proxy hops (Next.js proxy / Render reverse proxy)
-        if (!string.IsNullOrWhiteSpace(forwarded) && IsTrustedProxyHop(remoteIp))
+    internal static string ResolveClientIpFromHeaders(string? remoteIp, string? forwardedHeader)
+    {
+        // Only inspect X-Forwarded-For when the direct TCP peer is a trusted proxy hop,
+        // and walk right-to-left so client-supplied leftmost headers cannot bypass quota.
+        if (!string.IsNullOrWhiteSpace(forwardedHeader) && IsTrustedProxyHop(remoteIp))
         {
-            var firstHop = forwarded.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(firstHop))
+            var hops = forwardedHeader.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            for (int i = hops.Length - 1; i >= 0; i--)
             {
-                return firstHop;
+                if (!IsTrustedProxyHop(hops[i]) && IPAddress.TryParse(NormalizeIpString(hops[i]), out var parsedHop))
+                {
+                    return parsedHop.ToString();
+                }
             }
         }
 
-        return string.IsNullOrWhiteSpace(remoteIp) ? "127.0.0.1" : remoteIp;
+        return string.IsNullOrWhiteSpace(remoteIp) ? "127.0.0.1" : NormalizeIpString(remoteIp);
     }
 
-    private static bool IsTrustedProxyHop(string? remoteIp)
+    private static string NormalizeIpString(string raw)
     {
-        if (string.IsNullOrWhiteSpace(remoteIp)) return true;
-        var ip = remoteIp.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)
-            ? remoteIp["::ffff:".Length..]
-            : remoteIp;
+        var trimmed = raw.Trim();
+        return trimmed.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)
+            ? trimmed["::ffff:".Length..]
+            : trimmed;
+    }
 
-        return ip == "127.0.0.1"
-            || ip == "::1"
-            || ip.StartsWith("10.", StringComparison.Ordinal)
-            || ip.StartsWith("172.", StringComparison.Ordinal)
-            || ip.StartsWith("192.168.", StringComparison.Ordinal)
-            || ip.StartsWith("100.64.", StringComparison.Ordinal);
+    internal static bool IsTrustedProxyHop(string? remoteIp)
+    {
+        if (string.IsNullOrWhiteSpace(remoteIp)) return false;
+        if (!IPAddress.TryParse(NormalizeIpString(remoteIp), out var addr)) return false;
+
+        if (IPAddress.IsLoopback(addr)) return true;
+        if (addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
+
+        var bytes = addr.GetAddressBytes();
+        return bytes[0] == 10
+            || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
+            || (bytes[0] == 192 && bytes[1] == 168)
+            || (bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127);
     }
 }

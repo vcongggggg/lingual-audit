@@ -33,13 +33,34 @@ public class SrsService(
 
         var effectiveUserId = userId.Value;
         var vocabGuid = Guid.Parse(request.VocabularyId!);
+        var nowUtc = DateTime.UtcNow;
+        var effectiveQuality = ResolveQuality(request.Quality, request.Rating);
 
-        // 1. Cập nhật thẻ nhớ SRS trong CSDL
+        // 1. Tính toán SM-2 hoàn toàn phía server và cập nhật srs_cards
+        bool isEligibleForXp = true;
+        DateTime computedNextDue = nowUtc.AddDays(1);
         try
         {
             var srsCard = await dbContext.SrsCards
                 .AsTracking()
                 .FirstOrDefaultAsync(s => s.UserId == effectiveUserId && s.VocabularyId == vocabGuid, cancellationToken);
+
+            isEligibleForXp = srsCard == null || srsCard.NextDueAt <= nowUtc;
+            var (reps, intervalDays, easeFactor, nextDueAt) = ComputeSm2(
+                srsCard?.Repetitions ?? 0,
+                srsCard?.IntervalDays ?? 0m,
+                srsCard?.EaseFactor ?? 2.5m,
+                effectiveQuality,
+                nowUtc);
+            computedNextDue = nextDueAt;
+
+            var newHistoryItem = new
+            {
+                rating = request.Rating,
+                quality = effectiveQuality,
+                reviewed_at = nowUtc,
+                time_spent_ms = request.TimeSpentMs
+            };
 
             if (srsCard == null)
             {
@@ -47,45 +68,34 @@ public class SrsService(
                 {
                     UserId = effectiveUserId,
                     VocabularyId = vocabGuid,
-                    Repetitions = request.Repetitions,
-                    IntervalDays = request.IntervalDays,
-                    EaseFactor = request.EaseFactor,
-                    NextDueAt = request.NextDueAt.UtcDateTime,
-                    LastReviewedAt = DateTime.UtcNow,
-                    Lapses = request.Quality < 3 ? 1 : 0,
-                    ReviewHistory = JsonSerializer.Serialize(new[]
-                    {
-                        new
-                        {
-                            rating = request.Rating,
-                            quality = request.Quality,
-                            reviewed_at = DateTime.UtcNow,
-                            time_spent_ms = request.TimeSpentMs
-                        }
-                    })
+                    Repetitions = reps,
+                    IntervalDays = intervalDays,
+                    EaseFactor = easeFactor,
+                    NextDueAt = nextDueAt,
+                    LastReviewedAt = nowUtc,
+                    Lapses = effectiveQuality < 3 ? 1 : 0,
+                    ReviewHistory = JsonSerializer.Serialize(new[] { newHistoryItem })
                 };
                 dbContext.SrsCards.Add(srsCard);
             }
             else
             {
-                srsCard.Repetitions = request.Repetitions;
-                srsCard.IntervalDays = request.IntervalDays;
-                srsCard.EaseFactor = request.EaseFactor;
-                srsCard.NextDueAt = request.NextDueAt.UtcDateTime;
-                srsCard.LastReviewedAt = DateTime.UtcNow;
-                if (request.Quality < 3)
+                srsCard.Repetitions = reps;
+                srsCard.IntervalDays = intervalDays;
+                srsCard.EaseFactor = easeFactor;
+                srsCard.NextDueAt = nextDueAt;
+                srsCard.LastReviewedAt = nowUtc;
+                if (effectiveQuality < 3)
                 {
                     srsCard.Lapses += 1;
                 }
 
                 var history = JsonSerializer.Deserialize<List<object>>(srsCard.ReviewHistory) ?? new List<object>();
-                history.Add(new
+                history.Add(newHistoryItem);
+                if (history.Count > 50)
                 {
-                    rating = request.Rating,
-                    quality = request.Quality,
-                    reviewed_at = DateTime.UtcNow,
-                    time_spent_ms = request.TimeSpentMs
-                });
+                    history = history.Skip(history.Count - 50).ToList();
+                }
                 srsCard.ReviewHistory = JsonSerializer.Serialize(history);
             }
 
@@ -96,23 +106,28 @@ public class SrsService(
             logger.LogWarning(ex, "Không thể lưu cập nhật thẻ nhớ srs_cards cho user {UserId}, vocab {VocabId}", effectiveUserId, vocabGuid);
         }
 
-        // 2. Thưởng điểm XP idempotent qua GamificationService
-        var awardResult = await gamificationService.AwardXpAsync(new AwardXpRequest(
-            UserId: effectiveUserId,
-            SourceType: "srs_review",
-            XpDelta: StandardReviewXp,
-            SourceId: vocabGuid,
-            IdempotencyKey: request.IdempotencyKey,
-            Metadata: null), cancellationToken);
+        // 2. Chỉ thưởng XP khi thẻ mới hoặc đến hạn, khóa idempotency theo ngày (GMT+7) chống replay
+        var (todayVn, todayStartUtc) = GetVietnamTodayBoundsUtc();
+        var awardedXp = 0;
+        if (isEligibleForXp)
+        {
+            var serverIdemKey = $"srs_review_{effectiveUserId:N}_{vocabGuid:N}_{todayVn:yyyyMMdd}";
+            var awardResult = await gamificationService.AwardXpAsync(new AwardXpRequest(
+                UserId: effectiveUserId,
+                SourceType: "srs_review",
+                XpDelta: StandardReviewXp,
+                SourceId: vocabGuid,
+                IdempotencyKey: serverIdemKey,
+                Metadata: null), cancellationToken);
 
-        var awardedXp = awardResult.AlreadyAwarded ? 0 : StandardReviewXp;
+            awardedXp = awardResult.AlreadyAwarded ? 0 : StandardReviewXp;
+        }
 
         // 3. Thưởng +1 lượt AI khi mốc ôn tập >= 5 thẻ trong ngày (GMT+7), tính 100% từ bảng srs_cards trên server
         if (aiQuotaService != null)
         {
             try
             {
-                var (todayVn, todayStartUtc) = GetVietnamTodayBoundsUtc();
                 var reviewedTodayCount = await dbContext.SrsCards
                     .AsNoTracking()
                     .CountAsync(s => s.UserId == effectiveUserId && s.LastReviewedAt != null && s.LastReviewedAt >= todayStartUtc, cancellationToken);
@@ -134,7 +149,50 @@ public class SrsService(
             }
         }
 
-        return new ReviewSubmissionResultDto(Saved: true, Xp: awardedXp, NextDueAt: request.NextDueAt);
+        return new ReviewSubmissionResultDto(Saved: true, Xp: awardedXp, NextDueAt: new DateTimeOffset(computedNextDue, TimeSpan.Zero));
+    }
+
+    private static int ResolveQuality(int quality, string? rating)
+    {
+        if (quality > 0 && quality <= 5) return quality;
+        return rating?.Trim().ToLowerInvariant() switch
+        {
+            "again" => 1,
+            "hard" => 3,
+            "good" => 4,
+            "easy" => 5,
+            _ => Math.Clamp(quality, 0, 5)
+        };
+    }
+
+    private static (int Repetitions, decimal IntervalDays, decimal EaseFactor, DateTime NextDueAt) ComputeSm2(
+        int prevReps,
+        decimal prevInterval,
+        decimal prevEase,
+        int quality,
+        DateTime nowUtc)
+    {
+        var baseEase = prevEase >= 1.3m && prevEase <= 3.0m ? prevEase : 2.5m;
+        int newReps;
+        decimal newInterval;
+        if (quality < 3)
+        {
+            newReps = 0;
+            newInterval = 1m;
+        }
+        else
+        {
+            newReps = Math.Max(0, prevReps) + 1;
+            newInterval = newReps == 1
+                ? 1m
+                : newReps == 2
+                    ? 6m
+                    : Math.Max(1m, Math.Round(Math.Max(1m, prevInterval) * baseEase));
+        }
+
+        decimal qDiff = 5 - Math.Clamp(quality, 0, 5);
+        decimal newEase = Math.Clamp(baseEase + (0.1m - qDiff * (0.08m + qDiff * 0.02m)), 1.3m, 3.0m);
+        return (newReps, newInterval, newEase, nowUtc.AddDays((double)newInterval));
     }
 
     private static (DateOnly TodayVn, DateTime TodayStartUtc) GetVietnamTodayBoundsUtc()

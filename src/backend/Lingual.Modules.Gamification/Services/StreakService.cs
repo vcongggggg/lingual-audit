@@ -34,7 +34,15 @@ public class StreakService(
                 UpdatedAt = DateTime.UtcNow
             };
             dbContext.UserStreaks.Add(streak);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                dbContext.Entry(streak).State = EntityState.Detached;
+                streak = await dbContext.UserStreaks.AsTracking().FirstAsync(s => s.UserId == userId, cancellationToken);
+            }
         }
         else
         {

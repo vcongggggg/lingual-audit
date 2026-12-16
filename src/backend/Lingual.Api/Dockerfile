@@ -44,6 +44,8 @@ WORKDIR /app
 COPY --from=build /out ./
 
 ENV ASPNETCORE_URLS=http://+:5000
+ENV ASPNETCORE_ENVIRONMENT=Production
 EXPOSE 5000
 
+USER app
 ENTRYPOINT ["dotnet", "Lingual.Api.dll"]

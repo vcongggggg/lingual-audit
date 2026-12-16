@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Lingual.Infrastructure.Endpoint;
+using Lingual.Infrastructure.RateLimiter;
 using Lingual.Modules.Identity.Contracts.DTOs;
 using Lingual.Modules.Identity.Infrastructure.Data;
 using Lingual.Modules.Identity.Infrastructure.Services;
@@ -54,7 +55,8 @@ public class LoginWithMezonEndpoint : IEndpointBase
         .WithDescription("Tiếp nhận authorization code và state từ Mezon OAuth callback, tự động đổi token, tạo tài khoản và trả về JWT Bearer Token.")
         .Produces<AuthResponseDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
-        .AllowAnonymous();
+        .AllowAnonymous()
+        .RequirePerUserRateLimit();
 
         app.MapPost("/api/v1/auth/mezon-sso", async (MezonAuthRequest request, ISender sender, CancellationToken ct) =>
         {
@@ -66,11 +68,17 @@ public class LoginWithMezonEndpoint : IEndpointBase
         .WithSummary("Alias cho endpoint đăng nhập Mezon SSO")
         .Produces<AuthResponseDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
-        .AllowAnonymous();
+        .AllowAnonymous()
+        .RequirePerUserRateLimit();
 
         // 3. Refresh Token
-        app.MapPost("/api/v1/auth/refresh", async (RefreshTokenRequest request, ITokenService tokenService, IMemoryCache memoryCache, IdentityDbContext dbContext, CancellationToken ct) =>
+        app.MapPost("/api/v1/auth/refresh", async (RefreshTokenRequest? request, ITokenService tokenService, IMemoryCache memoryCache, IdentityDbContext dbContext, CancellationToken ct) =>
         {
+            if (request == null || string.IsNullOrWhiteSpace(request.RefreshToken))
+            {
+                return Results.BadRequest(new { Message = "Refresh token không được để trống." });
+            }
+
             var refreshTokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.RefreshToken)));
             var cacheKey = $"refresh_token:{refreshTokenHash}";
 
@@ -107,7 +115,8 @@ public class LoginWithMezonEndpoint : IEndpointBase
         .WithSummary("Làm mới access token bằng refresh token")
         .Produces(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
-        .AllowAnonymous();
+        .AllowAnonymous()
+        .RequirePerUserRateLimit();
 
         // 4. Logout & Token Revocation
         app.MapPost("/api/v1/auth/logout", (LogoutRequest? request, HttpContext httpContext, IMemoryCache memoryCache) =>

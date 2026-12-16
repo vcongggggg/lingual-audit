@@ -16,37 +16,26 @@ public class GamificationEndpoints : IEndpointBase
         var group = app.MapGroup("/api/v1/gamification")
             .WithTags("Gamification");
 
-        // 1. Award XP API (Nội bộ / Admin / Learning integration)
-        group.MapPost("/xp/award", async (
-            [FromBody] AwardXpRequest request,
-            [FromServices] IGamificationService gamificationService,
-            CancellationToken ct) =>
-        {
-            var result = await gamificationService.AwardXpAsync(request, ct);
-            return result.IsSuccess ? Results.Ok(result) : Results.BadRequest(result);
-        })
-        .WithName("AwardXp")
-        .WithSummary("Cộng điểm XP và ghi sổ cái xp_ledger")
-        .WithDescription("Cộng điểm thưởng idempotent, cập nhật Redis Leaderboard và chuỗi Streak.")
-        .Produces<AwardXpResult>(StatusCodes.Status200OK)
-        .Produces<AwardXpResult>(StatusCodes.Status400BadRequest)
-        .RequireAuthorization();
-        // 2. User Profile & Achievements Summary API
+        // User Profile & Achievements Summary API (F3: đã gỡ endpoint HTTP /xp/award, F4: khóa BOLA chỉ lấy từ JWT)
         group.MapGet("/profile/summary", async (
-            [FromQuery] Guid? userId,
             HttpContext httpContext,
             [FromServices] IGamificationService gamificationService,
             CancellationToken ct) =>
         {
-            var targetUserId = userId ?? GetCurrentUserId(httpContext);
-            var result = await gamificationService.GetUserProfileSummaryAsync(targetUserId, ct);
+            var currentUserId = GetCurrentUserId(httpContext);
+            if (!currentUserId.HasValue)
+            {
+                return Results.Unauthorized();
+            }
+
+            var result = await gamificationService.GetUserProfileSummaryAsync(currentUserId.Value, ct);
             return Results.Ok(result);
         })
         .WithName("GetUserProfileSummary")
         .WithSummary("Lấy thông tin tổng quan hồ sơ cá nhân và thành tích gamification")
         .WithDescription("Trả về cấp độ, điểm XP, chuỗi Streak, danh sách huy hiệu và chỉ số học tập.")
         .Produces<UserProfileSummaryDto>(StatusCodes.Status200OK)
-        .AllowAnonymous();
+        .RequireAuthorization();
     }
 
     private static Guid? GetCurrentUserId(HttpContext? context)

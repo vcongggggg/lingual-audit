@@ -5,10 +5,13 @@ using System.Data;
 using System.IO;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Lingual.Api;
+using Lingual.Infrastructure.RateLimiter;
 using Lingual.Modules.AITutor.Contracts;
 using Lingual.Modules.Gamification.Contracts.DTOs;
 using Lingual.Modules.Gamification.Domain;
@@ -21,6 +24,7 @@ using Lingual.Modules.MezonBot.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -173,8 +177,9 @@ public class ContentController : ControllerBase
 
     /// <summary>
     /// POST /api/v1/content/check-answer
-    /// Server tự kiểm tra và trả kết quả đúng/sai kèm đáp án chuẩn và giải thích sau khi người dùng chọn.
+    /// Chỉ trả đáp án chuẩn và giải thích khi người dùng chọn đúng (không làm lộ đáp án qua request rỗng/sai).
     /// </summary>
+    [EnableRateLimiting(RateLimitExtensions.POLICY)]
     [HttpPost("check-answer")]
     public async Task<IActionResult> CheckSingleAnswer(
         [FromBody] CheckAnswerRequest request,
@@ -185,17 +190,21 @@ public class ContentController : ControllerBase
             return BadRequest(new { error = "Thiếu questionId." });
         }
 
+        if (string.IsNullOrWhiteSpace(request.Answer))
+        {
+            return BadRequest(new { error = "Vui lòng nhập hoặc chọn đáp án trước khi kiểm tra." });
+        }
+
         var (correctAnswer, explanation) = await ResolveCorrectAnswerAsync(request.QuestionId, cancellationToken);
-        var isCorrect = !string.IsNullOrWhiteSpace(request.Answer) &&
-                        !string.IsNullOrWhiteSpace(correctAnswer) &&
+        var isCorrect = !string.IsNullOrWhiteSpace(correctAnswer) &&
                         request.Answer.Trim().Equals(correctAnswer.Trim(), StringComparison.OrdinalIgnoreCase);
 
         return Ok(new
         {
             questionId = request.QuestionId,
             isCorrect,
-            correctAnswer,
-            explanation
+            correctAnswer = isCorrect ? correctAnswer : (string?)null,
+            explanation = isCorrect ? explanation : (string?)null
         });
     }
 
@@ -232,14 +241,52 @@ public class ContentController : ControllerBase
         var answers = request.Answers ?? new List<QuizSubmittedAnswer>();
         var totalCount = answers.Count;
 
-        // 2. Server tự chấm đáp án - Hoàn toàn không tin client (lọc trùng QuestionId chống gian lận)
+        // 2. Server tự chấm đáp án (truy vấn hàng loạt 1 lần tránh N+1, lọc trùng QuestionId)
+        var guidIds = answers
+            .Where(a => !string.IsNullOrWhiteSpace(a.QuestionId))
+            .Select(a => Guid.TryParse(a.QuestionId!.Trim(), out var gid) ? gid : Guid.Empty)
+            .Where(gid => gid != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        var dbAnswerMap = new Dictionary<Guid, string>();
+        if (guidIds.Count > 0)
+        {
+            try
+            {
+                var dbQuestions = await _botDbContext.QuizQuestions
+                    .AsNoTracking()
+                    .Where(q => guidIds.Contains(q.Id))
+                    .Select(q => new { q.Id, q.Options })
+                    .ToListAsync(cancellationToken);
+
+                foreach (var q in dbQuestions)
+                {
+                    var options = ParseQuizOptions(q.Options);
+                    dbAnswerMap[q.Id] = options.FirstOrDefault(o => o.IsCorrect)?.Key ?? "A";
+                }
+            }
+            catch { }
+        }
+
         int serverCorrectCount = 0;
         var gradedQuestions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var ans in answers)
         {
             if (string.IsNullOrWhiteSpace(ans.QuestionId) || !gradedQuestions.Add(ans.QuestionId.Trim())) continue;
+            var qKey = ans.QuestionId.Trim();
             var submittedValue = !string.IsNullOrWhiteSpace(ans.Answer) ? ans.Answer : ans.SelectedKey;
-            var (correctAnswer, _) = await ResolveCorrectAnswerAsync(ans.QuestionId, cancellationToken);
+
+            string? correctAnswer = null;
+            if (Guid.TryParse(qKey, out var qGuid))
+            {
+                dbAnswerMap.TryGetValue(qGuid, out correctAnswer);
+            }
+            else if (FallbackBank.TryGetValue(qKey, out var fallback))
+            {
+                correctAnswer = fallback.CorrectAnswer;
+            }
+
             if (!string.IsNullOrWhiteSpace(correctAnswer) &&
                 !string.IsNullOrWhiteSpace(submittedValue) &&
                 submittedValue.Trim().Equals(correctAnswer.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -367,6 +414,15 @@ public class ContentController : ControllerBase
             return BadRequest(new { error = "Mã từ vựng vocabularyId không đúng định dạng GUID." });
         }
 
+        var nowUtc = DateTime.UtcNow;
+        var effectiveQuality = ResolveReviewQuality(request.Quality, request.Rating);
+        var effectiveVocabId = vocabId;
+        int computedReps = 1;
+        decimal computedInterval = 1m;
+        decimal computedEase = 2.5m;
+        DateTime computedNextDue = nowUtc.AddDays(1);
+        bool isEligibleForXp = true;
+
         try
         {
             if (_learningDbContext.Database.IsRelational())
@@ -377,7 +433,6 @@ public class ContentController : ControllerBase
                     await conn.OpenAsync(cancellationToken);
                 }
 
-                var effectiveVocabId = vocabId;
                 var vocabExists = await _learningDbContext.VocabularyItems
                     .AsNoTracking()
                     .AnyAsync(v => v.Id == vocabId, cancellationToken);
@@ -426,41 +481,69 @@ public class ContentController : ControllerBase
                     }
                 }
 
-                var reviewItem = JsonSerializer.Serialize(new
+                var existingCard = await _learningDbContext.SrsCards
+                    .AsNoTracking()
+                    .Where(c => c.UserId == userId && c.VocabularyId == effectiveVocabId)
+                    .Select(c => new { c.Repetitions, c.IntervalDays, c.EaseFactor, c.NextDueAt, c.ReviewHistory })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                isEligibleForXp = existingCard == null || existingCard.NextDueAt <= nowUtc;
+                (computedReps, computedInterval, computedEase, computedNextDue) = ComputeSm2Schedule(
+                    existingCard?.Repetitions ?? 0,
+                    existingCard?.IntervalDays ?? 0m,
+                    existingCard?.EaseFactor ?? 2.5m,
+                    effectiveQuality,
+                    nowUtc);
+
+                var reviewHistoryJson = AppendCappedReviewHistory(existingCard?.ReviewHistory, new
                 {
                     rating = request.Rating,
-                    quality = request.Quality,
+                    quality = effectiveQuality,
                     time_spent_ms = request.TimeSpentMs,
-                    reviewed_at = DateTime.UtcNow.ToString("o")
+                    reviewed_at = nowUtc.ToString("o")
                 });
-
-                var nextDue = request.NextDueAt ?? DateTime.UtcNow.AddDays(Math.Max(1, (double)request.IntervalDays));
 
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = @"
                     INSERT INTO srs_cards (user_id, vocabulary_id, repetitions, interval_days, ease_factor, next_due_at, last_reviewed_at, review_history, created_at, updated_at)
-                    VALUES (@userId, @vocabId, @repetitions, @intervalDays, @easeFactor, @nextDue, now(), jsonb_build_array(@reviewItem::jsonb), now(), now())
+                    VALUES (@userId, @vocabId, @repetitions, @intervalDays, @easeFactor, @nextDue, now(), @reviewHistory::jsonb, now(), now())
                     ON CONFLICT (user_id, vocabulary_id) DO UPDATE SET
                         repetitions = EXCLUDED.repetitions,
                         interval_days = EXCLUDED.interval_days,
                         ease_factor = EXCLUDED.ease_factor,
                         next_due_at = EXCLUDED.next_due_at,
                         last_reviewed_at = now(),
-                        review_history = srs_cards.review_history || jsonb_build_array(@reviewItem::jsonb),
+                        review_history = EXCLUDED.review_history,
                         updated_at = now();";
 
                 AddParam(cmd, "@userId", userId);
                 AddParam(cmd, "@vocabId", effectiveVocabId);
-                AddParam(cmd, "@repetitions", request.Repetitions);
-                AddParam(cmd, "@intervalDays", (decimal)request.IntervalDays);
-                AddParam(cmd, "@easeFactor", (decimal)request.EaseFactor);
-                AddParam(cmd, "@nextDue", nextDue);
-                AddParam(cmd, "@reviewItem", reviewItem);
+                AddParam(cmd, "@repetitions", computedReps);
+                AddParam(cmd, "@intervalDays", computedInterval);
+                AddParam(cmd, "@easeFactor", computedEase);
+                AddParam(cmd, "@nextDue", computedNextDue);
+                AddParam(cmd, "@reviewHistory", reviewHistoryJson);
 
                 await cmd.ExecuteNonQueryAsync(cancellationToken);
 
-                _logger.LogInformation("📚 [ContentApi] Đã lưu tiến độ SRS cho User {UserId}, Từ vựng {VocabId} (Lần lặp {Reps})",
-                    userId, vocabId, request.Repetitions);
+                _logger.LogInformation("📚 [ContentApi] Đã lưu tiến độ SRS (SM-2 server) cho User {UserId}, Từ vựng {VocabId} (Lần lặp {Reps})",
+                    userId, vocabId, computedReps);
+            }
+            else
+            {
+                var existingInMemory = await _learningDbContext.SrsCards
+                    .AsNoTracking()
+                    .Where(c => c.UserId == userId && c.VocabularyId == effectiveVocabId)
+                    .Select(c => new { c.Repetitions, c.IntervalDays, c.EaseFactor, c.NextDueAt })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                isEligibleForXp = existingInMemory == null || existingInMemory.NextDueAt <= nowUtc;
+                (computedReps, computedInterval, computedEase, computedNextDue) = ComputeSm2Schedule(
+                    existingInMemory?.Repetitions ?? 0,
+                    existingInMemory?.IntervalDays ?? 0m,
+                    existingInMemory?.EaseFactor ?? 2.5m,
+                    effectiveQuality,
+                    nowUtc);
             }
         }
         catch (Exception ex)
@@ -474,34 +557,36 @@ public class ContentController : ControllerBase
         }
 
         int xpAwarded = 0;
-        try
+        var (todayVn, todayStartUtc) = GetVietnamTodayBoundsUtc();
+        if (isEligibleForXp)
         {
-            var reviewXp = request.Rating?.ToLowerInvariant() switch
+            try
             {
-                "easy" => 15,
-                "good" => 10,
-                "hard" => 5,
-                _ => 5
-            };
-            var baseReviewKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
-                ? $"{vocabId}_{DateTime.UtcNow:yyyyMMddHHmm}"
-                : request.IdempotencyKey;
-            var awardResult = await _xpService.AwardXpAsync(new AwardXpRequest(
-                UserId: userId,
-                SourceType: "srs_review",
-                XpDelta: reviewXp,
-                SourceId: vocabId,
-                IdempotencyKey: $"srs_review_{userId}_{baseReviewKey}",
-                Metadata: JsonSerializer.Serialize(new { rating = request.Rating, quality = request.Quality })
-            ), cancellationToken);
-            if (awardResult.IsSuccess && !awardResult.AlreadyAwarded)
-            {
-                xpAwarded = awardResult.AwardedXp;
+                var reviewXp = request.Rating?.ToLowerInvariant() switch
+                {
+                    "easy" => 15,
+                    "good" => 10,
+                    "hard" => 5,
+                    _ => 5
+                };
+                var serverReviewKey = $"srs_review_{userId:N}_{effectiveVocabId:N}_{todayVn:yyyyMMdd}";
+                var awardResult = await _xpService.AwardXpAsync(new AwardXpRequest(
+                    UserId: userId,
+                    SourceType: "srs_review",
+                    XpDelta: reviewXp,
+                    SourceId: effectiveVocabId,
+                    IdempotencyKey: serverReviewKey,
+                    Metadata: JsonSerializer.Serialize(new { rating = request.Rating, quality = effectiveQuality })
+                ), cancellationToken);
+                if (awardResult.IsSuccess && !awardResult.AlreadyAwarded)
+                {
+                    xpAwarded = awardResult.AwardedXp;
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "⚠️ [ContentApi] Lưu thẻ SRS thành công nhưng không thể cộng XP cho User {UserId}", userId);
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "⚠️ [ContentApi] Lưu thẻ SRS thành công nhưng không thể cộng XP cho User {UserId}", userId);
+            }
         }
 
         // Thưởng +1 lượt AI khi mốc ôn tập >= 5 thẻ trong ngày (GMT+7), đếm trực tiếp từ bảng srs_cards trên server
@@ -510,7 +595,6 @@ public class ContentController : ControllerBase
         {
             try
             {
-                var (todayVn, todayStartUtc) = GetVietnamTodayBoundsUtc();
                 int reviewedTodayCount = 0;
                 if (_learningDbContext.Database.IsRelational())
                 {
@@ -555,11 +639,76 @@ public class ContentController : ControllerBase
         {
             success = true,
             vocabularyId = vocabId,
-            repetitions = request.Repetitions,
+            repetitions = computedReps,
+            intervalDays = computedInterval,
+            easeFactor = computedEase,
+            nextDueAt = computedNextDue,
             xpAwarded,
             aiCreditsEarned,
             message = "Đã lưu tiến độ ôn tập thẻ từ vựng vào cơ sở dữ liệu."
         });
+    }
+
+    internal static int ResolveReviewQuality(int quality, string? rating)
+    {
+        if (quality > 0 && quality <= 5) return quality;
+        return rating?.Trim().ToLowerInvariant() switch
+        {
+            "again" => 1,
+            "hard" => 3,
+            "good" => 4,
+            "easy" => 5,
+            _ => Math.Clamp(quality, 0, 5)
+        };
+    }
+
+    internal static (int Repetitions, decimal IntervalDays, decimal EaseFactor, DateTime NextDueAt) ComputeSm2Schedule(
+        int prevReps,
+        decimal prevInterval,
+        decimal prevEase,
+        int quality,
+        DateTime nowUtc)
+    {
+        var baseEase = prevEase >= 1.3m && prevEase <= 3.0m ? prevEase : 2.5m;
+        int newReps;
+        decimal newInterval;
+        if (quality < 3)
+        {
+            newReps = 0;
+            newInterval = 1m;
+        }
+        else
+        {
+            newReps = Math.Max(0, prevReps) + 1;
+            newInterval = newReps == 1
+                ? 1m
+                : newReps == 2
+                    ? 6m
+                    : Math.Max(1m, Math.Round(Math.Max(1m, prevInterval) * baseEase));
+        }
+
+        decimal qDiff = 5 - Math.Clamp(quality, 0, 5);
+        decimal newEase = Math.Clamp(baseEase + (0.1m - qDiff * (0.08m + qDiff * 0.02m)), 1.3m, 3.0m);
+        return (newReps, newInterval, newEase, nowUtc.AddDays((double)newInterval));
+    }
+
+    internal static string AppendCappedReviewHistory(string? existingJson, object newItem, int maxEntries = 50)
+    {
+        var list = new List<object>();
+        if (!string.IsNullOrWhiteSpace(existingJson))
+        {
+            try
+            {
+                list = JsonSerializer.Deserialize<List<object>>(existingJson) ?? new List<object>();
+            }
+            catch { }
+        }
+        list.Add(newItem);
+        if (list.Count > maxEntries)
+        {
+            list = list.Skip(list.Count - maxEntries).ToList();
+        }
+        return JsonSerializer.Serialize(list);
     }
 
     private static (DateOnly TodayVn, DateTime TodayStartUtc) GetVietnamTodayBoundsUtc()
@@ -633,11 +782,14 @@ public class ContentController : ControllerBase
     {
         try
         {
+            var currentUserId = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User?.FindFirst("sub")?.Value;
+            var currentMezonId = User?.FindFirst("mezon_user_id")?.Value;
+
             var response = await _leaderboardService.GetLeaderboardAsync(limit: Math.Clamp(limit, 1, 100), type: type, cancellationToken: cancellationToken);
             var entries = response.Entries.Select(e => new
             {
                 rank = e.Rank,
-                user_id = e.UserId,
+                user_id = MaskPublicLeaderboardId(e.UserId, currentUserId, currentMezonId),
                 name = e.Name,
                 avatar = e.AvatarUrl,
                 xp = (int)e.Xp,
@@ -964,6 +1116,17 @@ public class ContentController : ControllerBase
 
         // 3. Không tìm thấy câu hỏi trong DB và không có trong FallbackBank -> trả chuỗi rỗng để không bao giờ chấm đúng ngẫu nhiên
         return (string.Empty, string.Empty);
+    }
+
+    private static string MaskPublicLeaderboardId(string rawUserId, string? currentUserId, string? currentMezonId)
+    {
+        if (!string.IsNullOrWhiteSpace(currentUserId) && string.Equals(rawUserId, currentUserId, StringComparison.OrdinalIgnoreCase))
+            return rawUserId;
+        if (!string.IsNullOrWhiteSpace(currentMezonId) && string.Equals(rawUserId, currentMezonId, StringComparison.OrdinalIgnoreCase))
+            return rawUserId;
+
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawUserId ?? string.Empty)));
+        return $"u_{hash[..12].ToLowerInvariant()}";
     }
 
     private static void AddParam(System.Data.Common.DbCommand cmd, string name, object value)

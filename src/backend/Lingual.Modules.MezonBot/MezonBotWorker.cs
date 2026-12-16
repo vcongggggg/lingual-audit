@@ -52,8 +52,6 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
 
     public static readonly ConcurrentDictionary<Guid, QuizMessageMeta> ActiveQuizMessages = new();
 
-    public List<(long ChannelId, string Text)> SentChannelTexts { get; } = new();
-
     public void SetClientForTesting(SdkClient client)
     {
         _client = client;
@@ -2123,7 +2121,6 @@ public class MezonBotWorker : BackgroundService, IMezonBotNotifier
 
     public virtual async Task<bool> SendPublicChannelTextAsync(long channelId, string text, CancellationToken cancellationToken = default)
     {
-        SentChannelTexts.Add((channelId, text));
         await ReplyToChannelAsync(channelId, text);
         return true;
     }

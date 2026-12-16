@@ -120,9 +120,8 @@ public class MezonAuthService : IMezonAuthService
         var clientSecret = _configuration["MezonOAuth2:ClientSecret"];
         var tokenUrl = _configuration["MezonOAuth2:TokenUrl"] ?? "https://oauth2.mezon.ai/oauth2/token";
         var userInfoUrl = _configuration["MezonOAuth2:UserInfoUrl"] ?? "https://oauth2.mezon.ai/userinfo";
-        var configuredRedirectUri = !string.IsNullOrWhiteSpace(request.RedirectUri)
-            ? request.RedirectUri
-            : (_configuration["MezonOAuth2:RedirectUri"] ?? "http://localhost:3000/oauth/mezon/callback");
+        var defaultRedirectUri = _configuration["MezonOAuth2:RedirectUri"] ?? "http://localhost:3000/oauth/mezon/callback";
+        var configuredRedirectUri = ResolveAllowedRedirectUri(request.RedirectUri, defaultRedirectUri);
 
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret) || string.IsNullOrWhiteSpace(configuredRedirectUri))
         {

@@ -20,6 +20,22 @@ public static class RateLimitExtensions
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            {
+                var partitionKey = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                                   ?? context.Connection.RemoteIpAddress?.ToString()
+                                   ?? "anonymous";
+
+                return RateLimitPartition.GetSlidingWindowLimiter($"global:{partitionKey}", _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = 30,
+                    Window = TimeSpan.FromSeconds(1),
+                    SegmentsPerWindow = 2,
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                    QueueLimit = 0
+                });
+            });
+
             options.AddPolicy(POLICY, context =>
             {
                 // Partition by authenticated user ID (Mezon/JWT), or fallback to client IP

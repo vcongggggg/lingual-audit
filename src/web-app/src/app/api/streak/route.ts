@@ -2,14 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { proxyBackend } from "@/app/api/api";
 
 export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const userId = searchParams.get("userId");
-
-  const targetPath = userId
-    ? `/api/v1/gamification/streak/me?userId=${encodeURIComponent(userId)}`
-    : `/api/v1/gamification/streak/me`;
-
-  const response = await proxyBackend(request, targetPath);
+  const response = await proxyBackend(request, "/api/v1/gamification/streak/me");
   if (response.status === 503) {
     return NextResponse.json(
       {

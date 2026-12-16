@@ -97,13 +97,13 @@ public class QuizService(
         CancellationToken cancellationToken = default)
     {
         var answers = request.Answers ?? new List<QuizAnswerItemDto>();
-        int correctCount = answers.Count(a => a.IsCorrect);
+        int verifiedCorrect = await CountServerVerifiedCorrectAnswersAsync(answers, cancellationToken);
         int totalCount = answers.Count;
 
         if (!userId.HasValue)
         {
             // Khách chưa đăng nhập: trả kết quả trực tiếp, không tích điểm XP hay lưu lịch sử
-            return new QuizAttemptResultDto(Saved: false, CorrectAnswers: correctCount, Xp: 0);
+            return new QuizAttemptResultDto(Saved: false, CorrectAnswers: verifiedCorrect, Xp: 0);
         }
 
         var effectiveUserId = userId.Value;
@@ -134,9 +134,9 @@ public class QuizService(
                 QuizId = practiceQuiz.Id,
                 UserId = effectiveUserId,
                 Status = "submitted",
-                Score = correctCount,
+                Score = verifiedCorrect,
                 MaxScore = totalCount,
-                CorrectCount = (short)correctCount,
+                CorrectCount = (short)verifiedCorrect,
                 AnswersDetail = JsonSerializer.Serialize(answers),
                 StartedAt = DateTime.UtcNow.AddMinutes(-2),
                 SubmittedAt = DateTime.UtcNow
@@ -149,36 +149,40 @@ public class QuizService(
             logger.LogWarning(ex, "Không thể lưu bản ghi quiz_attempts cho user {UserId}", effectiveUserId);
         }
 
-        // 2. Thưởng điểm XP idempotent qua GamificationService
-        int xpToAward = request.Xp > 0 ? request.Xp : DefaultQuizXp;
-        var awardResult = await gamificationService.AwardXpAsync(new AwardXpRequest(
-            UserId: effectiveUserId,
-            SourceType: "clan_quiz",
-            XpDelta: xpToAward,
-            SourceId: null,
-            IdempotencyKey: request.IdempotencyKey,
-            Metadata: null), cancellationToken);
+        // 2. Thưởng điểm XP hoàn toàn tính phía server (10 XP/câu đúng, bỏ qua request.Xp và a.IsCorrect của client)
+        int xpToAward = verifiedCorrect > 0 ? verifiedCorrect * 10 : 0;
+        var alreadyAwarded = false;
+        if (xpToAward > 0)
+        {
+            var serverIdemKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+                ? $"quiz_{effectiveUserId:N}_{Guid.NewGuid():N}"
+                : $"quiz_{effectiveUserId:N}_{request.IdempotencyKey.Trim()}";
+            var awardResult = await gamificationService.AwardXpAsync(new AwardXpRequest(
+                UserId: effectiveUserId,
+                SourceType: "clan_quiz",
+                XpDelta: xpToAward,
+                SourceId: null,
+                IdempotencyKey: serverIdemKey,
+                Metadata: null), cancellationToken);
+            alreadyAwarded = awardResult.AlreadyAwarded;
+        }
 
-        int awardedXp = awardResult.AlreadyAwarded ? 0 : xpToAward;
+        int awardedXp = alreadyAwarded ? 0 : xpToAward;
 
-        // 3. Thưởng +1 lượt AI dựa trên chấm điểm phía server từ bảng quiz_questions (>= 60%), tuyệt đối không tin a.IsCorrect của client
-        if (aiQuotaService != null && !awardResult.AlreadyAwarded && totalCount > 0)
+        // 3. Thưởng +1 lượt AI dựa trên chấm điểm phía server (>= 60%)
+        if (aiQuotaService != null && !alreadyAwarded && totalCount > 0 && (double)verifiedCorrect / totalCount >= 0.60)
         {
             try
             {
-                var verifiedCorrect = await CountServerVerifiedCorrectAnswersAsync(answers, cancellationToken);
-                if ((double)verifiedCorrect / totalCount >= 0.60)
-                {
-                    var keySuffix = string.IsNullOrWhiteSpace(request.IdempotencyKey)
-                        ? Guid.NewGuid().ToString("N")
-                        : request.IdempotencyKey.Trim();
-                    await aiQuotaService.GrantBonusCreditsAsync(
-                        userId: effectiveUserId,
-                        amount: 1,
-                        reason: "reward_quiz",
-                        idempotencyKey: $"reward_quiz_{effectiveUserId:N}_{keySuffix}",
-                        cancellationToken: cancellationToken);
-                }
+                var keySuffix = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+                    ? Guid.NewGuid().ToString("N")
+                    : request.IdempotencyKey.Trim();
+                await aiQuotaService.GrantBonusCreditsAsync(
+                    userId: effectiveUserId,
+                    amount: 1,
+                    reason: "reward_quiz",
+                    idempotencyKey: $"reward_quiz_{effectiveUserId:N}_{keySuffix}",
+                    cancellationToken: cancellationToken);
             }
             catch (Exception ex)
             {
@@ -186,7 +190,7 @@ public class QuizService(
             }
         }
 
-        return new QuizAttemptResultDto(Saved: true, CorrectAnswers: correctCount, Xp: awardedXp);
+        return new QuizAttemptResultDto(Saved: true, CorrectAnswers: verifiedCorrect, Xp: awardedXp);
     }
 
     private async Task<int> CountServerVerifiedCorrectAnswersAsync(

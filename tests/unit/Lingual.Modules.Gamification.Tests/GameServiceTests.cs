@@ -624,7 +624,7 @@ public class GameServiceTests
     }
 
     [Fact]
-    public async Task GetGameDataAsync_SentenceScramble_ExposesAndStoresAcceptedAnswersFromSourceRef()
+    public async Task GetGameDataAsync_SentenceScramble_StoresAcceptedAnswersServerSideWithoutLeakingInPayload()
     {
         var db = CreateInMemoryDb();
         db.GameQuestions.Add(new GameQuestion
@@ -649,8 +649,46 @@ public class GameServiceTests
         attempt!.QuestionsPayloadJson.Should().Contain("Please turn the lights off before leaving the office");
 
         var serializedResponse = System.Text.Json.JsonSerializer.Serialize(result.Data);
-        serializedResponse.Should().Contain("acceptedAnswers");
-        serializedResponse.Should().Contain("Please turn the lights off before leaving the office");
+        serializedResponse.Should().NotContain("acceptedAnswers");
+        serializedResponse.Should().NotContain("Please turn the lights off before leaving the office");
+
+        var checkRight = await service.CheckGameAnswerAsync(
+            new GameCheckAnswerRequestDto(result.AttemptId, "bsc-10", "Please turn the lights off before leaving the office"),
+            userId,
+            CancellationToken.None);
+        checkRight.IsCorrect.Should().BeTrue();
+
+        var checkWrong = await service.CheckGameAnswerAsync(
+            new GameCheckAnswerRequestDto(result.AttemptId, "bsc-10", "Wrong sentence order"),
+            userId,
+            CancellationToken.None);
+        checkWrong.IsCorrect.Should().BeFalse();
+        checkWrong.StartHint.Should().Be("Please");
+        checkWrong.EndHint.Should().Be("office");
+    }
+
+    [Fact]
+    public async Task GetGameDataAsync_Wordle_MasksSecretWordIdFromClient()
+    {
+        var db = CreateInMemoryDb();
+        db.GameQuestions.Add(new GameQuestion
+        {
+            Id = "wdl_heart",
+            GameType = "lingo_wordle",
+            Prompt = "An organ that pumps blood",
+            Answer = "HEART",
+            ChoicesJson = "{\"category\":\"Body\",\"meaningVi\":\"Trái tim\"}",
+            Level = "B2",
+            SourceRef = "Trái tim"
+        });
+        await db.SaveChangesAsync();
+
+        var service = new GameService(db, new Mock<IGamificationService>().Object, new Mock<ILogger<GameService>>().Object);
+        var result = await service.GetGameDataAsync("lingo_wordle", null, Guid.NewGuid(), CancellationToken.None);
+
+        var serialized = System.Text.Json.JsonSerializer.Serialize(result.Data);
+        serialized.Should().NotContain("wdl_heart");
+        serialized.Should().NotContain("HEART");
     }
 
     [Fact]

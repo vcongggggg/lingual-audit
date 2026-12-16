@@ -42,5 +42,9 @@ public class XpLedgerConfiguration : IEntityTypeConfiguration<XpLedger>
 
         builder.HasIndex(x => new { x.UserId, x.AwardedAt });
         builder.HasIndex(x => new { x.SourceType, x.SourceId });
+        builder.HasIndex(x => new { x.UserId, x.SourceType, x.SourceId })
+            .HasDatabaseName("uq_xp_ledger_source")
+            .IsUnique()
+            .HasFilter("source_id IS NOT NULL AND idempotency_key IS NULL");
     }
 }

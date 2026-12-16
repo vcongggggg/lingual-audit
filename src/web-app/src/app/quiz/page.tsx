@@ -121,20 +121,26 @@ export default function QuizPage() {
       return;
     }
     try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (token) headers["authorization"] = `Bearer ${token}`;
+
       const response = await fetch("/api/check-answer", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers,
         body: JSON.stringify({ questionId: current.id, answer: value }),
       });
       if (response.ok) {
-        const data = await response.json() as { isCorrect: boolean; correctAnswer: string; explanation?: string };
-        setQuestions((prev) =>
-          prev.map((q, idx) =>
-            idx === index
-              ? { ...q, correct_answer: data.correctAnswer, explanation: data.explanation ?? q.explanation }
-              : q
-          )
-        );
+        const data = await response.json() as { isCorrect: boolean; correctAnswer?: string | null; explanation?: string | null };
+        if (data.correctAnswer) {
+          setQuestions((prev) =>
+            prev.map((q, idx) =>
+              idx === index
+                ? { ...q, correct_answer: data.correctAnswer!, explanation: data.explanation ?? q.explanation }
+                : q
+            )
+          );
+        }
         submit(value, Boolean(data.isCorrect));
         return;
       }
@@ -145,25 +151,6 @@ export default function QuizPage() {
   };
   const handleTimeout = async () => {
     if (!current || selected !== null) return;
-    if (!demo) {
-      try {
-        const response = await fetch("/api/check-answer", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ questionId: current.id, answer: "" }),
-        });
-        if (response.ok) {
-          const data = await response.json() as { correctAnswer: string; explanation?: string };
-          setQuestions((prev) =>
-            prev.map((q, idx) =>
-              idx === index
-                ? { ...q, correct_answer: data.correctAnswer, explanation: data.explanation ?? q.explanation }
-                : q
-            )
-          );
-        }
-      } catch {}
-    }
     submit(null, false);
   };
   const finish = useCallback(() => { playVictory(); setElapsedSeconds((value) => value + (selected === null ? Math.max(0, 30 - seconds) : 0)); setCompleted(true); }, [playVictory, seconds, selected]);

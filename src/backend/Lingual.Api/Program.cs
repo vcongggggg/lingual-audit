@@ -42,9 +42,6 @@ builder.AddInfrastructure(
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 
-// Realtime SignalR
-builder.Services.AddSignalR();
-
 // Health Checks
 builder.Services.AddHealthChecks();
 
@@ -141,6 +138,22 @@ if (args.Contains("--migrate"))
 // Configure the HTTP request pipeline
 app.UseInfrastructure();
 
+// Baseline HTTP security headers (F9)
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    if (!app.Environment.IsDevelopment())
+    {
+        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+        headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    }
+    await next();
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -160,7 +173,6 @@ app.UseRateLimiting();
 app.MapControllers();
 app.MapEndpoints();
 app.MapHealthChecks("/health");
-app.MapHub<GameHub>("/hubs/game");
 
 app.Run();
 

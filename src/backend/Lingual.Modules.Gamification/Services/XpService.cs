@@ -100,7 +100,26 @@ public class XpService(
         };
 
         dbContext.XpLedgers.Add(ledger);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            dbContext.Entry(ledger).State = EntityState.Detached;
+            logger.LogInformation("Chặn cộng trùng XP ở tầng DB cho user {UserId} (Key: {Key}, Source: {Type}:{Id})",
+                request.UserId, request.IdempotencyKey, request.SourceType, request.SourceId);
+            var existingStreak = await streakService.GetStreakAsync(request.UserId, cancellationToken);
+            var existingTotal = await GetTotalXpAsync(request.UserId, cancellationToken);
+            return new AwardXpResult(
+                IsSuccess: true,
+                AwardedXp: 0,
+                TotalXp: existingTotal,
+                CurrentStreak: existingStreak.CurrentDays,
+                IsStreakActiveToday: existingStreak.IsActiveToday,
+                AlreadyAwarded: true,
+                Message: "Yêu cầu đã được ghi nhận trước đó (DB Unique Constraint).");
+        }
 
         // 3. Tăng điểm bảng xếp hạng trên Redis (ZINCRBY)
         await leaderboardService.IncrementXpAsync(request.UserId.ToString(), request.XpDelta, cancellationToken);
@@ -128,6 +147,25 @@ public class XpService(
         return await dbContext.XpLedgers
             .Where(x => x.UserId == userId)
             .SumAsync(x => x.XpDelta, cancellationToken);
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex)
+    {
+        for (var inner = ex.InnerException; inner != null; inner = inner.InnerException)
+        {
+            if (inner.GetType().Name == "PostgresException")
+            {
+                var sqlState = inner.GetType().GetProperty("SqlState")?.GetValue(inner)?.ToString();
+                if (sqlState == "23505") return true;
+            }
+            if (inner.Message.Contains("23505", StringComparison.OrdinalIgnoreCase) ||
+                inner.Message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) ||
+                inner.Message.Contains("UNIQUE constraint", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }
 

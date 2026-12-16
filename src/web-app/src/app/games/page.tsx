@@ -30,6 +30,7 @@ import {
   getGameLeaderboard,
   getMyGameStats,
   submitWordleGuess,
+  checkGameAnswer,
   type GameDataPayload,
   type GameLeaderboardEntry,
 } from '@/lib/api';
@@ -881,16 +882,18 @@ function ScrambleEngine({
   const sentences = useMemo(() => {
     const fromDb = dbData?.questions || [];
     return fromDb.map((q) => {
-      const primary = q.answer || q.prompt;
+      const fallbackText = q.answer || '';
       const acceptedAnswers =
         Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length > 0
           ? q.acceptedAnswers
-          : [primary];
+          : fallbackText
+            ? [fallbackText]
+            : [];
       return {
         id: q.id,
         prompt: q.prompt,
-        tokens: q.tokens || primary.split(' '),
-        answer: primary,
+        tokens: q.tokens || (fallbackText ? fallbackText.split(' ') : []),
+        answer: fallbackText,
         acceptedAnswers,
       };
     });
@@ -911,6 +914,7 @@ function ScrambleEngine({
   );
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
   const [wrongAttempts, setWrongAttempts] = useState(0);
+  const [hintWords, setHintWords] = useState<{ start?: string | null; end?: string | null }>({});
   const answersRef = useRef<{ questionId: string; answer: string }[]>([]);
   const endedRef = useRef(false);
   const unslotSeqRef = useRef(0);
@@ -925,6 +929,7 @@ function ScrambleEngine({
       setSlottedTokens([]);
       setFeedback(null);
       setWrongAttempts(0);
+      setHintWords({});
     },
     [sentences, buildTokensForSentence]
   );
@@ -979,14 +984,28 @@ function ScrambleEngine({
     }
   };
 
-  const handleVerify = () => {
+  const handleVerify = async () => {
     if (!currentSentence) return;
     const normalizeSentence = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
     const rawUserAns = slottedTokens.join(' ').trim();
     const userAns = normalizeSentence(rawUserAns);
-    const isCorrect = currentSentence.acceptedAnswers.some(
-      (ans) => normalizeSentence(ans) === userAns
-    );
+
+    let isCorrect = false;
+    if (dbData?.attemptId && currentSentence.acceptedAnswers.length === 0) {
+      try {
+        const res = await checkGameAnswer(dbData.attemptId, currentSentence.id, rawUserAns);
+        isCorrect = Boolean(res.isCorrect);
+        if (!isCorrect && (res.startHint || res.endHint)) {
+          setHintWords({ start: res.startHint, end: res.endHint });
+        }
+      } catch {
+        isCorrect = false;
+      }
+    } else {
+      isCorrect = currentSentence.acceptedAnswers.some(
+        (ans) => normalizeSentence(ans) === userAns
+      );
+    }
 
     if (isCorrect) {
       playCorrect(1);
@@ -1015,21 +1034,23 @@ function ScrambleEngine({
 
   const trimmedAns = currentSentence.answer.trim();
   const trimmedAnsLower = trimmedAns.toLowerCase();
-  const answerWords = trimmedAns.split(/\s+/);
+  const answerWords = trimmedAns ? trimmedAns.split(/\s+/) : [];
   const firstWord =
-    currentSentence.tokens.find((tok) => {
-      const t = tok.trim().toLowerCase();
-      return trimmedAnsLower === t || trimmedAnsLower.startsWith(`${t} `);
-    }) ||
-    answerWords[0] ||
-    '';
+    hintWords.start ||
+    (trimmedAns
+      ? currentSentence.tokens.find((tok) => {
+          const t = tok.trim().toLowerCase();
+          return trimmedAnsLower === t || trimmedAnsLower.startsWith(`${t} `);
+        }) || answerWords[0] || ''
+      : '');
   const lastWord =
-    currentSentence.tokens.find((tok) => {
-      const t = tok.trim().toLowerCase();
-      return trimmedAnsLower === t || trimmedAnsLower.endsWith(` ${t}`);
-    }) ||
-    answerWords[answerWords.length - 1] ||
-    '';
+    hintWords.end ||
+    (trimmedAns
+      ? currentSentence.tokens.find((tok) => {
+          const t = tok.trim().toLowerCase();
+          return trimmedAnsLower === t || trimmedAnsLower.endsWith(` ${t}`);
+        }) || answerWords[answerWords.length - 1] || ''
+      : '');
 
   return (
     <div>
@@ -1288,6 +1309,7 @@ function ContextClozeEngine({
   const [timeLeft, setTimeLeft] = useState(60);
   const [score, setScore] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
+  const [choiceIsCorrect, setChoiceIsCorrect] = useState<boolean | null>(null);
   const [showExplanation, setShowExplanation] = useState(false);
   const answersRef = useRef<{ questionId: string; answer: string }[]>([]);
   const correctCountRef = useRef(0);
@@ -1341,13 +1363,26 @@ function ContextClozeEngine({
     return () => clearInterval(timer);
   }, [timeLeft, score, onEnd, playTick]);
 
-  const handleSelect = (idx: number) => {
+  const handleSelect = async (idx: number) => {
     if (selectedChoice !== null || !currentQ) return;
     setSelectedChoice(idx);
-    setShowExplanation(true);
     const chosenText = currentQ.choices[idx] || '';
     answersRef.current = [...answersRef.current.filter((a) => a.questionId !== currentQ.id), { questionId: currentQ.id, answer: chosenText }];
-    const isRight = !currentQ.correctAnswer || chosenText.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+
+    let isRight = false;
+    if (dbData?.attemptId && !currentQ.correctAnswer) {
+      try {
+        const res = await checkGameAnswer(dbData.attemptId, currentQ.id, chosenText);
+        isRight = Boolean(res.isCorrect);
+      } catch {
+        isRight = false;
+      }
+    } else {
+      isRight = Boolean(currentQ.correctAnswer) && chosenText.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+    }
+
+    setChoiceIsCorrect(isRight);
+    setShowExplanation(true);
     if (isRight) {
       correctCountRef.current += 1;
       setScore((s) => s + 20);
@@ -1367,6 +1402,7 @@ function ContextClozeEngine({
     } else {
       setCurrentIndex((i) => i + 1);
       setSelectedChoice(null);
+      setChoiceIsCorrect(null);
       setShowExplanation(false);
     }
   };
@@ -1403,9 +1439,8 @@ function ContextClozeEngine({
         <div className="quiz-options">
           {currentQ.choices.map((choice, idx) => {
             const isChosen = selectedChoice === idx;
-            const isRightChoice = Boolean(currentQ.correctAnswer) && choice.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
-            const showRight = selectedChoice !== null && (currentQ.correctAnswer ? isRightChoice : isChosen);
-            const showWrong = isChosen && Boolean(currentQ.correctAnswer) && !isRightChoice;
+            const showRight = isChosen && choiceIsCorrect === true;
+            const showWrong = isChosen && choiceIsCorrect === false;
             return (
               <button
                 key={idx}
@@ -1427,9 +1462,9 @@ function ContextClozeEngine({
         {showExplanation && (
           <div className="quiz-explanation">
             <strong>
-              {currentQ.correctAnswer
-                ? t(`Đáp án đúng: ${currentQ.correctAnswer}`, `Correct answer: ${currentQ.correctAnswer}`)
-                : t('Đã ghi nhận đáp án:', 'Answer recorded:')}
+              {choiceIsCorrect
+                ? t('Chính xác! +20 điểm.', 'Correct! +20 pts.')
+                : t('Chưa chính xác! Đáp án đã được ghi nhận.', 'Incorrect! Answer recorded.')}
             </strong>
             <p>{t('Điểm số và XP cuối cùng sẽ được máy chủ xác thực khi kết thúc lượt chơi.', 'Final score and XP will be verified by the server at the end of the session.')}</p>
           </div>
