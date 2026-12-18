@@ -88,26 +88,31 @@ export default function WordsPage() {
   const [groupLoading, setGroupLoading] = useState(false);
   const [error, setError] = useState(false);
 
-  const loadProgress = useCallback(async () => {
+  const fetchProgressState = useCallback(async (signal?: AbortSignal): Promise<{ data?: ReviewProgress; error: boolean }> => {
     const token = localStorage.getItem("accessToken");
     if (!token) {
-      setProgress({});
-      setProgressError(true);
-      setProgressLoading(false);
-      return;
+      return { data: {}, error: true };
     }
-    setProgressLoading(true);
     try {
-      const response = await fetch("/api/reviews", { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
+      const response = await fetch("/api/reviews", {
+        headers: { authorization: `Bearer ${token}` },
+        cache: "no-store",
+        signal,
+      });
       if (!response.ok) throw new Error(`Progress request failed (${response.status})`);
-      setProgress(await response.json() as ReviewProgress);
-      setProgressError(false);
+      return { data: await response.json() as ReviewProgress, error: false };
     } catch {
-      setProgressError(true);
-    } finally {
-      setProgressLoading(false);
+      return { error: true };
     }
   }, []);
+
+  const loadProgress = useCallback(async () => {
+    setProgressLoading(true);
+    const result = await fetchProgressState();
+    if (result.data) setProgress(result.data);
+    setProgressError(result.error);
+    setProgressLoading(false);
+  }, [fetchProgressState]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -115,30 +120,38 @@ export default function WordsPage() {
       .then((data) => { setGroups(data.groups ?? []); setError(false); })
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    void loadProgress();
+    void fetchProgressState(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.data) setProgress(result.data);
+        setProgressError(result.error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProgressLoading(false);
+      });
     return () => controller.abort();
-  }, [loadProgress]);
+  }, [fetchProgressState]);
 
   useEffect(() => {
     const query = search.trim();
-    if (!query) {
-      setSearchResults([]);
-      setSearchLoading(false);
-      setSearchError(false);
-      return;
-    }
+    if (!query) return;
     const controller = new AbortController();
-    setSearchResults([]);
-    setSearchLoading(true);
-    setSearchError(false);
     const debounce = window.setTimeout(() => {
       void fetchJsonWithRetry<WordsPayload>(`/api/vocabulary?limit=100&q=${encodeURIComponent(query)}`, controller.signal)
-        .then((data) => setSearchResults(data.words ?? []))
+        .then((data) => { setSearchResults(data.words ?? []); setSearchError(false); })
         .catch(() => { if (!controller.signal.aborted) setSearchError(true); })
         .finally(() => { if (!controller.signal.aborted) setSearchLoading(false); });
     }, 250);
     return () => { window.clearTimeout(debounce); controller.abort(); };
   }, [search]);
+
+  const handleSearchChange = useCallback((nextValue: string) => {
+    setSearch(nextValue);
+    const hasQuery = Boolean(nextValue.trim());
+    setSearchResults([]);
+    setSearchLoading(hasQuery);
+    setSearchError(false);
+  }, []);
 
   const startDeck = useCallback((title: string, deckWords: VocabularyItem[]) => {
     setDeckTitle(title);
@@ -146,6 +159,9 @@ export default function WordsPage() {
     setWords(deckWords);
     setGroupLoading(false);
     setSearch("");
+    setSearchResults([]);
+    setSearchLoading(false);
+    setSearchError(false);
   }, []);
 
   const chooseGroup = useCallback(async (group: LevelGroup) => {
@@ -227,7 +243,7 @@ export default function WordsPage() {
         <button className="vocab-progress-card is-due" onClick={() => startDeck(t("Từ cần ôn", "Due for review"), progress.dueWords ?? [])} disabled={progressLoading || !(progress.dueWords?.length)}><ArrowRight size={18}/><span><b>{t("Từ cần ôn", "Due for review")}</b><small>{progressLoading ? t("Đang tải…", "Loading…") : `${progress.totalDue ?? 0} ${t("thẻ đến hạn", "cards due")}`}</small></span><ArrowRight size={16}/></button>
       </section>
       {progressError && <p className="vocab-search-message">{t("Đăng nhập để lưu flashcard và xem danh sách từ đã học, từ cần ôn.", "Sign in to save flashcards and view learned or due words.")}</p>}
-      <label className="vocab-search"><Search size={17}/><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Tìm theo cấp độ, từ vựng, tên chủ đề…", "Search levels, words, or topics…")}/></label>
+      <label className="vocab-search"><Search size={17}/><input value={search} onChange={(e) => handleSearchChange(e.target.value)} placeholder={t("Tìm theo cấp độ, từ vựng, tên chủ đề…", "Search levels, words, or topics…")}/></label>
       {error ? <section className="words-empty" role="alert"><h2>{t("Chưa kết nối được thư viện", "Library unavailable")}</h2><button className="quiz-secondary" onClick={() => window.location.reload()}>{t("Thử tải lại", "Try again")}</button></section> : loading ? <section className="words-empty" role="status">{t("Đang tải cấp độ…", "Loading levels…")}</section> : search.trim() ? <section className="vocab-search-results" aria-live="polite">
         {matchingGroups.length > 0 && <div className="vocab-search-levels"><h2>{t("Cấp độ phù hợp", "Matching levels")}</h2>{matchingGroups.map((group) => <button key={group.level} onClick={() => void chooseGroup(group)}><b>{group.level}</b><span>{groupTitle(group)}</span><ArrowRight size={14}/></button>)}</div>}
         <div className="vocab-results-heading"><h2>{t("Từ vựng phù hợp", "Matching vocabulary")}</h2><span>{searchLoading ? t("Đang tìm…", "Searching…") : searchError ? t("Không tìm được dữ liệu", "Search unavailable") : `${searchResults.length} ${t("kết quả", "results")}`}</span></div>

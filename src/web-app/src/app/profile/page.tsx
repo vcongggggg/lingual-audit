@@ -104,33 +104,38 @@ function renderBadgeIcon(iconKey: string, className = "w-6 h-6") {
 
 export default function ProfilePage() {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const userId = user?.id;
   const [profile, setProfile] = useState<UserProfileSummaryDto | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [badgeFilter, setBadgeFilter] = useState<"all" | "unlocked" | "locked">("all");
   const [copiedId, setCopiedId] = useState<boolean>(false);
 
-  const loadData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
+  const loadData = useCallback(async () => {
+    setRefreshing(true);
 
     try {
-      const summary = await fetchUserProfileSummary(user?.id);
+      const summary = await fetchUserProfileSummary(userId);
       setProfile(summary);
     } catch {
       setProfile(MOCK_USER_PROFILE_SUMMARY);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
-  }, [user?.id]);
+  }, [userId]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    fetchUserProfileSummary(userId)
+      .then((summary) => {
+        if (active) setProfile(summary);
+      })
+      .catch(() => {
+        if (active) setProfile(MOCK_USER_PROFILE_SUMMARY);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   const activeProfile = profile || MOCK_USER_PROFILE_SUMMARY;
 
@@ -255,7 +260,7 @@ export default function ProfilePage() {
           {/* Quick Actions */}
           <div className="flex items-center gap-2 self-start md:self-auto">
             <button
-              onClick={() => loadData(true)}
+              onClick={() => void loadData()}
               disabled={refreshing}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#f7f9f3] border border-[#d7ddca] hover:bg-white text-[var(--ink,#252820)] transition-all cursor-pointer shadow-xs disabled:opacity-60"
               title="Làm mới chỉ số"

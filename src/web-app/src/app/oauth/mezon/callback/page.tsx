@@ -17,26 +17,23 @@ function MezonCallbackContent() {
   const [userInfo, setUserInfo] = useState<{ displayName: string; role: string } | null>(null);
   const hasExchangedRef = useRef(false);
 
+  const code = searchParams.get('code');
+  const state = searchParams.get('state');
+  const errorParam = searchParams.get('error');
+  const errorDesc = searchParams.get('error_description');
+
+  const paramError = errorParam
+    ? (errorDesc || errorParam || 'Mezon từ chối ủy quyền.')
+    : !code
+      ? 'Không tìm thấy authorization code trong phản hồi từ Mezon.'
+      : null;
+
+  const effectiveStatus = paramError ? 'error' : status;
+  const effectiveErrorMessage = paramError || errorMessage;
+
   useEffect(() => {
-    if (hasExchangedRef.current) return;
+    if (paramError || hasExchangedRef.current) return;
     hasExchangedRef.current = true;
-
-    const code = searchParams.get('code');
-    const state = searchParams.get('state');
-    const errorParam = searchParams.get('error');
-    const errorDesc = searchParams.get('error_description');
-
-    if (errorParam) {
-      setStatus('error');
-      setErrorMessage(errorDesc || errorParam || 'Mezon từ chối ủy quyền.');
-      return;
-    }
-
-    if (!code) {
-      setStatus('error');
-      setErrorMessage('Không tìm thấy authorization code trong phản hồi từ Mezon.');
-      return;
-    }
 
     async function handleExchange() {
       try {
@@ -70,7 +67,7 @@ function MezonCallbackContent() {
     }
 
     handleExchange();
-  }, [searchParams, login, router]);
+  }, [paramError, code, state, login, router]);
 
   return (
     <div className="w-full max-w-md p-8 bg-[var(--surface,#fffefa)] border border-[var(--line,#e5e0d5)] rounded-2xl shadow-xl text-center flex flex-col items-center gap-6">
@@ -78,7 +75,7 @@ function MezonCallbackContent() {
         <BookOpen className="w-6 h-6" />
       </div>
 
-      {status === 'loading' && (
+      {effectiveStatus === 'loading' && (
         <div className="flex flex-col items-center gap-4">
           <div className="relative">
             <div className="w-14 h-14 rounded-full border-4 border-[#d7ddca] border-t-[var(--olive,#69734f)] animate-spin" />
@@ -95,7 +92,7 @@ function MezonCallbackContent() {
         </div>
       )}
 
-      {status === 'success' && (
+      {effectiveStatus === 'success' && (
         <div className="flex flex-col items-center gap-4">
           <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
             <CheckCircle2 className="w-8 h-8 animate-bounce" />
@@ -120,7 +117,7 @@ function MezonCallbackContent() {
         </div>
       )}
 
-      {status === 'error' && (
+      {effectiveStatus === 'error' && (
         <div className="flex flex-col items-center gap-4">
           <div className="w-14 h-14 rounded-full bg-red-50 border border-red-200 flex items-center justify-center text-red-600">
             <AlertCircle className="w-8 h-8" />
@@ -130,7 +127,7 @@ function MezonCallbackContent() {
               Xác thực không thành công
             </h2>
             <p className="text-xs sm:text-sm text-red-700 break-words max-w-sm">
-              {errorMessage}
+              {effectiveErrorMessage}
             </p>
           </div>
           <Link

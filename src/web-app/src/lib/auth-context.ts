@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useSyncExternalStore, ReactNode } from 'react';
 import { UserDto, logoutMezon } from './api';
 
 export interface User {
@@ -41,29 +41,63 @@ const AuthContext = createContext<AuthContextType>({
   logout: async () => {},
 });
 
-export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+const authListeners = new Set<() => void>();
+let cachedRawToken: string | null = null;
+let cachedRawUser: string | null = null;
+let cachedAuthSnapshot: { token: string | null; user: User | null } = { token: null, user: null };
+const SERVER_AUTH_SNAPSHOT: { token: string | null; user: User | null } = { token: null, user: null };
 
-  useEffect(() => {
-    // Restore session from localStorage on client-side mount
-    try {
-      const storedToken = localStorage.getItem('accessToken');
-      const storedUser = localStorage.getItem('user');
+function emitAuthChange() {
+  authListeners.forEach((listener) => listener());
+}
 
-      if (storedToken && storedUser) {
-        setToken(storedToken);
-        setUser(JSON.parse(storedUser));
-      }
-    } catch (e) {
-      console.error('Lỗi khi khôi phục phiên đăng nhập:', e);
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('user');
-    } finally {
-      setLoading(false);
+function subscribeAuthStore(callback: () => void) {
+  authListeners.add(callback);
+  const onStorage = () => callback();
+  window.addEventListener('storage', onStorage);
+  return () => {
+    authListeners.delete(callback);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function getAuthSnapshot(): { token: string | null; user: User | null } {
+  try {
+    const storedToken = localStorage.getItem('accessToken');
+    const storedUser = localStorage.getItem('user');
+    if (storedToken === cachedRawToken && storedUser === cachedRawUser) {
+      return cachedAuthSnapshot;
     }
-  }, []);
+    if (storedToken && storedUser) {
+      const parsed = JSON.parse(storedUser) as User;
+      cachedRawToken = storedToken;
+      cachedRawUser = storedUser;
+      cachedAuthSnapshot = { token: storedToken, user: parsed };
+      return cachedAuthSnapshot;
+    }
+  } catch (e) {
+    console.error('Lỗi khi khôi phục phiên đăng nhập:', e);
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('user');
+  }
+  cachedRawToken = null;
+  cachedRawUser = null;
+  cachedAuthSnapshot = SERVER_AUTH_SNAPSHOT;
+  return cachedAuthSnapshot;
+}
+
+export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const { user, token } = useSyncExternalStore(
+    subscribeAuthStore,
+    getAuthSnapshot,
+    () => SERVER_AUTH_SNAPSHOT
+  );
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  const loading = !hydrated;
 
   const login = (authData: { accessToken: string; user: UserDto }) => {
     const userToSave: User = {
@@ -81,18 +115,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     localStorage.setItem('accessToken', authData.accessToken);
     localStorage.setItem('user', JSON.stringify(userToSave));
-
-    setToken(authData.accessToken);
-    setUser(userToSave);
+    emitAuthChange();
   };
 
   const updateUser = (userData: Partial<User>) => {
-    setUser((prev) => {
-      if (!prev) return null;
-      const updated = { ...prev, ...userData };
-      localStorage.setItem('user', JSON.stringify(updated));
-      return updated;
-    });
+    const current = getAuthSnapshot().user;
+    if (!current) return;
+    const updated = { ...current, ...userData };
+    localStorage.setItem('user', JSON.stringify(updated));
+    emitAuthChange();
   };
 
   const logout = async () => {
@@ -108,9 +139,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
-
-    setToken(null);
-    setUser(null);
+    emitAuthChange();
   };
 
   return React.createElement(

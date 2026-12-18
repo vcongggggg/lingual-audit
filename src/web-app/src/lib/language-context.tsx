@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
 export type Language = "vi" | "en";
 
@@ -41,28 +41,46 @@ type LanguageContextValue = {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<Language>("vi");
+const languageListeners = new Set<() => void>();
 
-  useEffect(() => {
-    const savedLanguage = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (savedLanguage === "vi" || savedLanguage === "en") {
-      setLanguageState(savedLanguage);
-    }
-  }, []);
+function subscribeLanguage(callback: () => void) {
+  languageListeners.add(callback);
+  const onStorage = () => callback();
+  window.addEventListener("storage", onStorage);
+  return () => {
+    languageListeners.delete(callback);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function getLanguageSnapshot(): Language {
+  const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  return saved === "en" ? "en" : "vi";
+}
+
+export function LanguageProvider({ children }: { children: ReactNode }) {
+  const language = useSyncExternalStore(
+    subscribeLanguage,
+    getLanguageSnapshot,
+    (): Language => "vi"
+  );
 
   useEffect(() => {
     document.documentElement.lang = language;
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
   }, [language]);
+
+  const setLanguage = useCallback((nextLanguage: Language) => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLanguage);
+    languageListeners.forEach((listener) => listener());
+  }, []);
 
   const value = useMemo<LanguageContextValue>(() => ({
     language,
-    setLanguage: setLanguageState,
-    toggleLanguage: () => setLanguageState((current) => current === "vi" ? "en" : "vi"),
+    setLanguage,
+    toggleLanguage: () => setLanguage(getLanguageSnapshot() === "vi" ? "en" : "vi"),
     translate: (vietnamese, english) => language === "vi" ? vietnamese : english,
     dictionary: DICTIONARY[language],
-  }), [language]);
+  }), [language, setLanguage]);
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }
